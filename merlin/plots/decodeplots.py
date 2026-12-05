@@ -250,8 +250,10 @@ class DecodedBarcodesMetadata(PlotMetadata):
                                         bins=self.areaBins)[0]
         self.intensityCounts += np.histogram(
             np.log10(barcodes['mean_intensity']), bins=self.intensityBins)[0]
+        # distanceBins are in the units of min_distance itself (see
+        # _determine_bins), so the values are binned as they are.
         self.distanceCounts += np.histogram(
-            np.log10(barcodes['min_distance']), bins=self.distanceBins)[0]
+            barcodes['min_distance'], bins=self.distanceBins)[0]
 
         for i, currentArea in enumerate(self.areaBins[:-1]):
             self.intensityCountsByArea[i, :] += np.histogram(

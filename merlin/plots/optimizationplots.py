@@ -50,14 +50,20 @@ class ScaleFactorVsBitNumberPlot(AbstractPlot):
             scaleFactorsByColor[colors[i]].append((i, s))
 
         fig = plt.figure(figsize=(5, 5))
-        for c, d in scaleFactorsByColor.items():
-            plt.plot([x[0] for x in d], [x[1] for x in d], 'o')
+        # Earlier iterations as grey lines, darker towards the last one.
+        history = optimizeTask.get_scale_factor_history()
+        for i, earlier in enumerate(history[:-1]):
+            plt.plot(earlier, '-', color='0.4', lw=0.8,
+                     alpha=0.2 + 0.6 * (i + 1) / len(history))
+        handles = [plt.plot([x[0] for x in d], [x[1] for x in d], 'o')[0]
+                   for d in scaleFactorsByColor.values()]
 
-        plt.legend(scaleFactorsByColor.keys())
+        plt.legend(handles, scaleFactorsByColor.keys())
         plt.ylim(bottom=0)
         plt.xlabel('Bit index')
         plt.ylabel('Scale factor magnitude')
-        plt.title('Scale factor magnitude vs bit index')
+        plt.title('Scale factor magnitude vs bit index\n'
+                  '(points: last iteration, grey lines: earlier ones)')
         return fig
 
 

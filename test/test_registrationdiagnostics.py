@@ -34,6 +34,13 @@ def test_registration_diagnostics_writes_report(simple_merfish_data):
         'FiducialCorrelationWarp', 'FiducialCorrelationWarp_reasons',
         'RegisterFovNeighbors', 'RegisterFovNeighbors_reasons'}
 
+    # The figure is drawn from what the task saved.
+    from matplotlib import pyplot as plt
+    from merlin.plots import registrationplots
+    fig = registrationplots.plot_registration_diagnostics(task)
+    assert len(fig.axes) == 3
+    plt.close(fig)
+
 
 def test_registration_diagnostics_fail_on_warning(simple_merfish_data):
     task = registrationdiagnostics.RegistrationDiagnostics(

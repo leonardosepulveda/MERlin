@@ -46,12 +46,12 @@ experiment name needs to be specified. The typical file structure for MERFISH ex
     │   ├── FiducialCorrelationWarp
     │   ├── DeconvolutionPreprocess
     │   ├── ...
-    │   └── PlotPerformance
+    │   └── MakeFigures
     └── experiment2/
         ├── FiducialCorrelationWarp
         ├── DeconvolutionPreprocess
         ├── ...
-        └── PlotPerformance
+        └── MakeFigures
 
 
 Input specifications

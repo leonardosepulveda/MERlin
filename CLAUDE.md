@@ -97,7 +97,8 @@ No configured linter/formatter is run locally or in CI beyond pytest itself
 live in `merlin/analysis/*.py` (one file per pipeline stage: `warp` → `preprocess` →
 `optimize`/`decode` → `filterbarcodes` → `segment` → `partition`, plus
 `generatemosaic`, `sequential`/smFISH, `globalalign`, `slurmreport`,
-`plotperformance`, `exportbarcodes`). Three base classes:
+`makefigures`, `exportbarcodes`). All figures are drawn by one task,
+`MakeFigures`, from the list in `merlin/plots/registry.py`. Three base classes:
 - `AnalysisTask` — declares `get_dependencies()` on other tasks, has parameters (a
   dict from the analysis-parameters JSON), tracks a `.done` file per task/fragment.
 - `ParallelAnalysisTask` — the common case; `fragment_count()` is almost always

@@ -1,10 +1,6 @@
 import subprocess
 import pandas
 import io
-import requests
-import time
-import json
-from matplotlib import pyplot as plt
 import numpy as np
 
 from merlin.core import analysistask
@@ -121,110 +117,6 @@ class SlurmReport(analysistask.AnalysisTask):
 
         return outputDF.reindex()
 
-    def _plot_slurm_report(self, slurmDF, analysisName):
-        fig = plt.figure(figsize=(15, 4))
-
-        plt.subplot(1, 4, 1)
-        plt.boxplot([slurmDF['MaxRSS'].str[:-1].astype(float),
-                     slurmDF['ReqMem'].str[:-2].astype(int)], widths=0.5)
-        plt.xticks([1, 2], ['Max used', 'Requested'])
-        plt.ylabel('Memory (mb)')
-        plt.title('RAM')
-        plt.subplot(1, 4, 2)
-        plt.boxplot([slurmDF['Queued'] / np.timedelta64(1, 'm'),
-                     slurmDF['Elapsed'] / np.timedelta64(1, 'm'),
-                     slurmDF['Timelimit'] / np.timedelta64(1, 'm')],
-                    widths=0.5)
-        plt.xticks([1, 2, 3], ['Queued', 'Elapsed', 'Requested'])
-        plt.ylabel('Time (min)')
-        plt.title('Run time')
-        plt.subplot(1, 4, 3)
-        plt.boxplot([slurmDF['MaxDiskRead'].astype(str).str.strip('BKMG').astype(float)],
-                    widths=0.25)
-        plt.xticks([1], ['MaxDiskRead'])
-        plt.ylabel('Number of mb read')
-        plt.title('Disk usage')
-        plt.subplot(1, 4, 4)
-        plt.boxplot([slurmDF['MaxDiskWrite'].astype(str).str.strip('BKMG').astype(float)],
-                    widths=0.25)
-        plt.xticks([1], ['MaxDiskWrite'])
-        plt.ylabel('Number of mb written')
-        plt.suptitle(analysisName)
-        plt.tight_layout(pad=1)
-        self.dataSet.save_figure(self, fig, analysisName)
-
-    def _plot_slurm_summary(self, reportDict):
-
-        def setBoxColors(bPlot, c):
-            for element in ['boxes', 'whiskers', 'fliers', 'means', 'medians',
-                            'caps']:
-                plt.setp(bPlot[element], color=c)
-
-        # Plot memory requested and used for each task
-        fig = plt.figure(figsize=(15, 12))
-
-        bp = plt.boxplot([d['MaxRSS'].str[:-1].astype(float)
-                         for d in reportDict.values()],
-                         positions=np.arange(len(reportDict))-0.15,
-                         widths=0.25)
-        setBoxColors(bp, 'r')
-        bp = plt.boxplot([d['ReqMem'].str[:-2].astype(float)
-                         for d in reportDict.values()],
-                         positions=np.arange(len(reportDict))+0.15,
-                         widths=0.25)
-        setBoxColors(bp, 'b')
-        plt.xticks(np.arange(len(reportDict)), list(reportDict.keys()),
-                   rotation='vertical')
-        plt.yscale('log')
-        hB, = plt.plot([1, 1], 'b-')
-        hR, = plt.plot([1, 1], 'r-')
-        plt.legend((hB, hR), ('Requested', 'Max used'))
-        hB.set_visible(False)
-        hR.set_visible(False)
-        plt.ylabel('Memory per job (mb)')
-        plt.title('Memory summary')
-        plt.ylim([100, plt.ylim()[1]])
-        plt.xlim([-0.5, len(reportDict)-0.5])
-        plt.vlines(np.arange(0.5, len(reportDict)), ymin=plt.ylim()[0],
-                   ymax=plt.ylim()[1], linestyles='dashed')
-        plt.tight_layout(pad=1)
-        self.dataSet.save_figure(self, fig, 'memory_summary')
-
-        # Plot time requested, queued and used for each task
-        fig = plt.figure(figsize=(15, 12))
-        bp = plt.boxplot([d['Elapsed'] / np.timedelta64(1, 'm')
-                         for d in reportDict.values()],
-                         positions=np.arange(len(reportDict))-0.15,
-                         widths=0.25)
-        setBoxColors(bp, 'r')
-        bp = plt.boxplot([d['Timelimit'] / np.timedelta64(1, 'm')
-                         for d in reportDict.values()],
-                         positions=np.arange(len(reportDict))+0.15,
-                         widths=0.25)
-        setBoxColors(bp, 'b')
-        bp = plt.boxplot([d['Queued'] / np.timedelta64(1, 'm')
-                         for d in reportDict.values()],
-                         positions=np.arange(len(reportDict))+0.15,
-                         widths=0.25)
-        setBoxColors(bp, 'g')
-        plt.xticks(np.arange(len(reportDict)), list(reportDict.keys()),
-                   rotation='vertical')
-        plt.yscale('log')
-        hB, = plt.plot([1, 1], 'b-')
-        hR, = plt.plot([1, 1], 'r-')
-        hG, = plt.plot([1, 1], 'g-')
-        plt.legend((hB, hR, hG), ('Requested', 'Used', 'Queued'))
-        hB.set_visible(False)
-        hR.set_visible(False)
-        hG.set_visible(False)
-        plt.ylabel('Time per job (min)')
-        plt.title('Time summary')
-        plt.xlim([-0.5, len(reportDict)+0.5])
-        plt.vlines(np.arange(0.5, len(reportDict)), ymin=plt.ylim()[0],
-                   ymax=plt.ylim()[1], linestyles='dashed')
-        plt.tight_layout(pad=1)
-        self.dataSet.save_figure(self, fig, 'time_summary')
-
     def _fragment_slurm_job_ids(self, task: analysistask.ParallelAnalysisTask):
         """Map each fragment (fov) of a ParallelAnalysisTask to its SLURM
         job ID, skipping any fragment with no recorded environment (still
@@ -313,62 +205,20 @@ class SlurmReport(analysistask.AnalysisTask):
 
     def _run_analysis(self):
         taskList = self.dataSet.get_analysis_tasks()
-
         self._save_per_fov_resource_table(taskList)
 
-        reportTime = int(time.time())
-        reportDict = {}
-        analysisParameters = {}
+        # The figures of these reports are drawn by MakeFigures
+        # (merlin.plots.resourceplots), from the tables saved here.
         for t in taskList:
             try:
                 currentTask = self.dataSet.load_analysis_task(t)
             except Exception:
                 continue
+
             try:
                 if currentTask.is_complete():
                     slurmDF = self._generate_slurm_report(currentTask)
                     self.dataSet.save_dataframe_to_csv(slurmDF, t, self,
                                                        'reports')
-                    dfStream = io.StringIO()
-                    slurmDF.to_csv(dfStream, sep='|')
-                    self._plot_slurm_report(slurmDF, t)
-                    reportDict[t] = slurmDF
-                    analysisParameters[t] = currentTask.get_parameters()
-
-                    try:
-                        requests.post('http://merlin.georgeemanuel.com/post',
-                                      files={'file': (
-                                          '.'.join([t, self.dataSet.dataSetName,
-                                                    str(reportTime)]) + '.csv',
-                                          dfStream.getvalue())},
-                                      timeout=10)
-                    except requests.exceptions.RequestException:
-                        pass
             except Exception:
                 pass
-
-        self._plot_slurm_summary(reportDict)
-
-        datasetMeta = {
-            'image_width': self.dataSet.get_image_dimensions()[0],
-            'image_height': self.dataSet.get_image_dimensions()[1],
-            'barcode_length': self.dataSet.get_codebook(
-                self.parameters['codebook_index']).get_bit_count(),
-            'barcode_count': self.dataSet.get_codebook(
-                self.parameters['codebook_index']).get_barcode_count(),
-            'fov_count': len(self.dataSet.get_fovs()),
-            'z_count': len(self.dataSet.get_z_positions()),
-            'sequential_count': len(self.dataSet.get_data_organization()
-                                    .get_sequential_rounds()),
-            'dataset_name': self.dataSet.dataSetName,
-            'report_time': reportTime,
-            'analysis_parameters': analysisParameters
-        }
-        try:
-            requests.post('http://merlin.georgeemanuel.com/post',
-                          files={'file': ('.'.join(
-                              [self.dataSet.dataSetName, str(reportTime)])
-                                         + '.json', json.dumps(datasetMeta))},
-                          timeout=10)
-        except requests.exceptions.RequestException:
-            pass

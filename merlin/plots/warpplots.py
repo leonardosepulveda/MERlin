@@ -1,11 +1,6 @@
-"""Verification figures for merlin.analysis.warp's
-FiducialCorrelationWarp, generated automatically once that task
-completes (see AnalysisTask._generate_verification_figures's own
-docstring for why this is a plain function here rather than
-merlin.plots' AbstractPlot/PlotEngine classes -- it is a single task's
-own quick self-check, not a plot built from several tasks together).
-FiducialCorrelationWarp._generate_verification_figures just calls
-generate_drift_qc(self).
+"""Figures for merlin.analysis.warp's FiducialCorrelationWarp. Each
+function returns a matplotlib figure (or None if there is nothing to
+draw); merlin.plots.registry lists them and MakeFigures saves them.
 """
 
 import math
@@ -48,7 +43,7 @@ def _load_drift_dataframe(warpTask) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def generate_drift_qc(warpTask) -> None:
+def generate_drift_qc(warpTask):
     """Fiducial registration shift QC figure -- mirrors the sibling
     fishtank project's `plot-drift` QC figure (`fishtank.pl.plot_drift`,
     PR jweissmanlab/fishtank#14), built for the same kind of per-round
@@ -56,7 +51,7 @@ def generate_drift_qc(warpTask) -> None:
     """
     driftDF = _load_drift_dataframe(warpTask)
     if driftDF.empty:
-        return
+        return None
 
     dataChannels = sorted(driftDF['dataChannel'].unique())
     channelIndex = {dc: i for i, dc in enumerate(dataChannels)}
@@ -125,5 +120,4 @@ def generate_drift_qc(warpTask) -> None:
     fig.colorbar(im, ax=ax[2], label='distance - median (px)', fraction=0.046, pad=0.04)
 
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    warpTask.dataSet.save_task_figure(warpTask, fig, 'drift_qc')
-    plt.close(fig)
+    return fig

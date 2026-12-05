@@ -190,41 +190,15 @@ class DataSet(object):
         """
         return os.sep.join([self.analysisPath, 'snakemake'])
 
-    def save_figure(self, analysisTask: TaskOrName, figure: plt.Figure,
-                    figureName: str, subdirectory: str = 'figures') -> None:
-        """Save the figure into the analysis results for this DataSet
-
-        This function will save the figure in both png and pdf formats.
-
-        Args:
-            analysisTask: the analysis task that generated this figure.
-            figure: the figure handle for the figure to save
-            figureName: the name of the file to store the figure in, excluding
-                    extension
-            subdirectory: the name of the subdirectory within the specified
-                    analysis task to save the figures.
-        """
-        savePath = os.sep.join(
-                [self.get_analysis_subdirectory(analysisTask, subdirectory),
-                    figureName])
-
-        figure.savefig(savePath + '.png', pad_inches=0)
-        figure.savefig(savePath + '.pdf', transparent=True, pad_inches=0)
-
     def save_task_figure(self, analysisTask: TaskOrName, figure: plt.Figure,
                          figureName: str) -> None:
-        """Save a quick, on-the-fly verification figure for an analysis task
-        into this data set's configured figures folder (self.figuresPath --
-        by default a 'figures' folder at this data set's analysis root, a
-        sibling of every task's own output folder; overridable via the
-        figuresPath constructor argument / merlin's --figures-path CLI
-        flag), named 'merlin.{taskName}.{figureName}.png' -- distinct from
-        save_figure above (used by the separate merlin.plots/PlotPerformance
-        framework), which nests figures under each task's own output folder
-        instead. Meant to be called from
-        AnalysisTask._generate_verification_figures, so every task's own
-        quick self-check figures land in one place regardless of which task
-        produced them.
+        """Save a figure of an analysis task into this data set's figures
+        folder (self.figuresPath -- by default a 'figures' folder at this
+        data set's analysis root, a sibling of every task's own output
+        folder; overridable via the figuresPath constructor argument /
+        merlin's --figures-path CLI flag), named
+        'merlin.{taskName}.{figureName}.png', so the figures of a run can
+        all be browsed in one place. Called by MakeFigures.
 
         Args:
             analysisTask: the analysis task that generated this figure.
@@ -232,32 +206,19 @@ class DataSet(object):
             figureName: the name of the file to store the figure in,
                     excluding extension
         """
+        os.makedirs(self.figuresPath, exist_ok=True)
+        figure.savefig(self.task_figure_path(analysisTask, figureName),
+                       dpi=150, bbox_inches='tight')
+
+    def task_figure_path(self, analysisTask: TaskOrName,
+                         figureName: str) -> str:
+        """The file save_task_figure saves the given figure of the given
+        task to."""
         taskName = analysisTask if isinstance(analysisTask, str) \
             else analysisTask.get_analysis_name()
-        os.makedirs(self.figuresPath, exist_ok=True)
-        savePath = os.sep.join(
-            [self.figuresPath, '.'.join(['merlin', taskName, figureName])])
-        figure.savefig(savePath + '.png', dpi=150, bbox_inches='tight')
-
-    def figure_exists(self, analysisTask: TaskOrName, figureName: str,
-                      subdirectory: str = 'figures') -> bool:
-        """Determine if a figure with the specified name has been
-        saved within the results for the specified analysis task.
-
-        This function only checks for the png formats.
-
-        Args:
-            analysisTask: the analysis task that generated this figure.
-            figureName: the name of the file to store the figure in, excluding
-                    extension
-            subdirectory: the name of the subdirectory within the specified
-                    analysis task to save the figures.
-        """
-        savePath = os.sep.join(
-            [self.get_analysis_subdirectory(analysisTask, subdirectory),
-             figureName]) + '.png'
-
-        return os.path.exists(savePath)
+        return os.sep.join(
+            [self.figuresPath,
+             '.'.join(['merlin', taskName, figureName, 'png'])])
 
     def get_analysis_image_set(
             self, analysisTask: TaskOrName, imageBaseName: str,
@@ -968,10 +929,6 @@ class DataSet(object):
                               fragmentIndex: int = None) -> None:
         self._record_analysis_event(analysisTask, 'error', fragmentIndex)
 
-    def record_analysis_figures(
-            self, analysisTask: analysistask.AnalysisTask) -> None:
-        self._record_analysis_event(analysisTask, 'figures')
-
 
     def get_analysis_start_time(self, analysisTask: analysistask.AnalysisTask,
                                 fragmentIndex: int = None) -> float:
@@ -1056,10 +1013,6 @@ class DataSet(object):
                                fragmentIndex: int = None) -> str:
         return self._analysis_status_file(analysisTask, 'done', fragmentIndex)
 
-    def analysis_figures_filename(
-            self, analysisTask: analysistask.AnalysisTask) -> str:
-        return self._analysis_status_file(analysisTask, 'figures')
-
     def check_analysis_error(self, analysisTask: analysistask.AnalysisTask,
                              fragmentIndex: int = None) -> bool:
         return self._check_analysis_event(analysisTask, 'error', fragmentIndex)
@@ -1074,7 +1027,6 @@ class DataSet(object):
         self._reset_analysis_event(analysisTask, 'done', fragmentIndex)
         self._reset_analysis_event(analysisTask, 'error', fragmentIndex)
         self._reset_analysis_event(analysisTask, 'done')
-        self._reset_analysis_event(analysisTask, 'figures')
 
 class ImageDataSet(DataSet):
 

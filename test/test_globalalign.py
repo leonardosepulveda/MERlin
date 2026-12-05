@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from merlin.analysis import globalalign
+from merlin.analysis import makefigures
 from merlin.util import globalpositions
 
 
@@ -90,9 +91,8 @@ def test_least_squares_global_alignment_requires_run_before_offset_lookup(
 
 def test_least_squares_global_alignment_generates_verification_figures(
         simple_merfish_data):
-    # Full task.run() then generate_figures(), as the task's own rule and
-    # its Figures rule would. The fixture's
-    # two fovs do not overlap, so registration itself finds nothing to
+    # Full task.run() then MakeFigures, as the workflow would. The
+    # fixture's two fovs do not overlap, so registration itself finds nothing to
     # measure; known correspondences are written in its place so every
     # figure has data to plot.
     registrationTask = globalalign.RegisterFovNeighbors(
@@ -119,7 +119,8 @@ def test_least_squares_global_alignment_generates_verification_figures(
     task.save()
     task.run()
     assert task.is_complete()
-    task.generate_figures()
+    makefigures.load_or_create(simple_merfish_data).make_figures(
+        [task.analysisName])
 
     figuresDir = simple_merfish_data.figuresPath
     for figureName in ('direction_reliability', 'grid_overlay',
@@ -159,7 +160,8 @@ def test_least_squares_global_alignment_skips_overlap_correlations(
     task.save()
     task.run()
     assert task.is_complete()
-    task.generate_figures()
+    makefigures.load_or_create(simple_merfish_data).make_figures(
+        [task.analysisName])
     assert task.get_estimated_time() == 6
 
     correspondenceDF = simple_merfish_data.load_dataframe_from_csv(

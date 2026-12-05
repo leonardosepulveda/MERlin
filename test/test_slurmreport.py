@@ -233,3 +233,39 @@ def test_save_per_fov_resource_table_skips_task_missing_task_json(
     wideDF = savedFrames['per_fov_resource_usage']
     assert list(wideDF.columns) == [
         taskName + '_mem_mb', taskName + '_time_min']
+
+
+def test_resource_figures_are_drawn_from_the_saved_tables(
+        simple_merfish_data):
+    """The figures read the tables SlurmReport saves, in the format it
+    saves them (sizes like '11000M', times like '0 days 03:38:01')."""
+    from matplotlib import pyplot as plt
+    from merlin.plots import resourceplots
+
+    reportTask = slurmreport.SlurmReport(
+        simple_merfish_data, parameters={'run_after_task': 'none'},
+        analysisName='slurmReportFigures')
+    reportTask.save()
+    report = pandas.DataFrame({
+        'JobID': [1, 2],
+        'MaxDiskRead': ['34.97M', None], 'MaxDiskWrite': ['0.06M', '0.07M'],
+        'MaxRSS': ['6053.09M', '6248.27M'], 'ReqMem': ['11000M', '11000M'],
+        'Elapsed': ['0 days 03:38:01', '0 days 03:36:59'],
+        'Timelimit': ['0 days 06:30:00', '0 days 06:30:00'],
+        'Queued': ['0 days 00:00:04', '0 days 00:00:00']}).set_index('JobID')
+    for taskName in ('taskA', 'taskB'):
+        simple_merfish_data.save_dataframe_to_csv(
+            report, taskName, reportTask, 'reports')
+
+    assert resourceplots.report_names(reportTask) == ['taskA', 'taskB']
+    reports = resourceplots.load_reports(reportTask)
+    assert reports['taskA']['Elapsed'].iloc[0] == pandas.Timedelta(
+        hours=3, minutes=38, seconds=1)
+    assert list(resourceplots._megabytes(reports['taskA']['ReqMem'])) \
+        == [11000, 11000]
+    for fig in (resourceplots.plot_task_report(reports['taskA'], 'taskA'),
+                resourceplots.plot_memory_summary(reports),
+                resourceplots.plot_time_summary(reports)):
+        assert fig is not None
+        plt.close(fig)
+    simple_merfish_data.delete_analysis(reportTask)

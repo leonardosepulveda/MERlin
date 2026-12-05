@@ -1,0 +1,290 @@
+"""The list of every figure MERlin draws: which task each belongs to and
+which function draws it. MakeFigures (merlin.analysis.makefigures) walks
+this list for every completed task of a data set.
+
+To add a figure, write a function that takes the task and returns a
+matplotlib figure (or None if there is nothing to draw), and add a
+Figure(...) line to FIGURES below.
+"""
+
+from typing import Callable, Dict, List, Optional, Tuple
+
+from merlin.analysis import decode
+from merlin.analysis import filterbarcodes
+from merlin.analysis import globalalign
+from merlin.analysis import optimize
+from merlin.analysis import registrationdiagnostics
+from merlin.analysis import segment
+from merlin.analysis import slurmreport
+from merlin.analysis import warp
+from merlin.plots import decodeplots
+from merlin.plots import filterplots
+from merlin.plots import globalalignplots
+from merlin.plots import optimizationplots
+from merlin.plots import registrationplots
+from merlin.plots import resourceplots
+from merlin.plots import segmentationplots
+from merlin.plots import warpplots
+
+#: figure groups, in the order of the pipeline
+GROUPS = ['registration', 'stitching', 'optimize', 'decode', 'filter',
+          'segmentation', 'resources']
+
+
+class FigureContext:
+    """What a figure may need besides its own task."""
+
+    def __init__(self, figureTask, tasks: Dict):
+        """
+        Args:
+            figureTask: the task the figures are drawn for (MakeFigures).
+                Anything a figure caches is saved in its folder.
+            tasks: every task of the data set, by name.
+        """
+        self.figureTask = figureTask
+        self.tasks = tasks
+        #: metadata computed once and shared by the plots that need it
+        self.metadata = {}
+
+    def complete_tasks_of_class(self, taskClass) -> List:
+        return [t for t in self.tasks.values()
+                if isinstance(t, taskClass) and t.is_complete()]
+
+
+#: one figure to draw: (figure name, caption, function returning the figure)
+FigureItem = Tuple[str, str, Callable]
+
+
+class Figure:
+    """A figure drawn from one task by a function draw(task)."""
+
+    def __init__(self, name: str, group: str, caption: str, taskClass,
+                 draw: Optional[Callable] = None):
+        self.name = name
+        self.group = group
+        self.caption = caption
+        self.taskClass = taskClass
+        self._draw = draw
+
+    def items(self, task, context: FigureContext) -> List[FigureItem]:
+        """The figures this entry draws for task: usually one, none if it
+        does not apply to this task, several if their number depends on
+        the data."""
+        return [(self.name, self.caption, lambda: self._draw(task))]
+
+
+class PlotClassFigure(Figure):
+    """A figure drawn by one of the AbstractPlot classes. The task is
+    passed to the plot under the given role (e.g. 'decode_task'). A plot
+    that also needs the global alignment gets the data set's only
+    completed one."""
+
+    def __init__(self, plotClass, role: str, group: str, caption: str,
+                 taskClass):
+        super().__init__(plotClass.__name__, group, caption, taskClass)
+        self._plotClass = plotClass
+        self._role = role
+
+    def _task_dict(self, plot, task, context) -> Optional[Dict]:
+        taskDict = {self._role: task}
+        if 'global_align_task' in plot.get_required_tasks():
+            alignTasks = context.complete_tasks_of_class(
+                globalalign.GlobalAlignment)
+            if len(alignTasks) != 1:
+                return None
+            taskDict['global_align_task'] = alignTasks[0]
+        return taskDict if plot.is_relevant(taskDict) else None
+
+    def items(self, task, context):
+        plot = self._plotClass(context.figureTask)
+        taskDict = self._task_dict(plot, task, context)
+        if taskDict is None:
+            return []
+        return [(self.name, self.caption,
+                 lambda: self._draw_plot(plot, taskDict, context))]
+
+    @staticmethod
+    def _draw_plot(plot, taskDict, context):
+        metadataDict = {}
+        for metadataClass in plot.get_required_metadata():
+            key = (metadataClass,
+                   tuple(t.get_analysis_name() for t in taskDict.values()))
+            if key not in context.metadata:
+                metadata = metadataClass(context.figureTask, taskDict)
+                metadata.update()
+                if not metadata.is_complete():
+                    raise RuntimeError(
+                        '%s metadata not complete after a single update'
+                        % metadataClass.metadata_name())
+                context.metadata[key] = metadata
+            metadataDict[metadataClass.metadata_name()] = context.metadata[key]
+        fig = plot._generate_plot(taskDict, metadataDict)
+        fig.tight_layout(pad=1)
+        return fig
+
+
+class LastIterationFigure(PlotClassFigure):
+    """An optimization figure, drawn only for the last iteration: each
+    iteration's figure already contains the ones before it."""
+
+    def items(self, task, context):
+        isPrevious = any(
+            isinstance(t, optimize.OptimizeIteration)
+            and t.parameters.get('previous_iteration')
+            == task.get_analysis_name()
+            for t in context.tasks.values())
+        return [] if isPrevious else super().items(task, context)
+
+
+class TaskReportFigures(Figure):
+    """One figure of memory, time and disk use for each task SlurmReport
+    saved a table for."""
+
+    def __init__(self):
+        super().__init__(
+            'task_report', 'resources',
+            'Memory used and requested, time queued, elapsed and '
+            'requested, and disk read and written, per job of %s.',
+            slurmreport.SlurmReport)
+
+    def items(self, task, context):
+        # The tables are read when the first figure is drawn, not here.
+        reports = {}
+
+        def draw(taskName):
+            if not reports:
+                reports.update(resourceplots.load_reports(task))
+            return resourceplots.plot_task_report(reports[taskName], taskName)
+
+        return [(taskName, self.caption % taskName,
+                 lambda taskName=taskName: draw(taskName))
+                for taskName in resourceplots.report_names(task)]
+
+
+def _summary(plotFunction) -> Callable:
+    return lambda task: plotFunction(resourceplots.load_reports(task))
+
+
+def _plot_class_figures(plotModule, role, group, taskClass, captions,
+                        figureClass=PlotClassFigure) -> List[Figure]:
+    return [figureClass(getattr(plotModule, name), role, group, caption,
+                        taskClass)
+            for name, caption in captions.items()]
+
+
+FIGURES = [
+    Figure('drift_qc', 'registration',
+           'Bead shift of each round against the reference round: shift '
+           'vectors, histogram of shift distance, and shift distance '
+           'minus the median for every data channel and fov.',
+           warp.FiducialCorrelationWarp, warpplots.generate_drift_qc),
+    Figure('registration_diagnostics', 'registration',
+           'Camera template of the reference round; round shift measured '
+           'from the first and from the last bead frames; perpendicular '
+           'shift of the stitching bands, null against real.',
+           registrationdiagnostics.RegistrationDiagnostics,
+           registrationplots.plot_registration_diagnostics),
+
+    Figure('direction_reliability', 'stitching',
+           'Measured minus nominal offset between neighbouring fovs, '
+           'coloured by direction.',
+           globalalign.LeastSquaresGlobalAlignment,
+           globalalignplots.plot_direction_reliability),
+    Figure('grid_overlay', 'stitching',
+           'Corrected fov boundaries drawn over the nominal ones, at true '
+           'scale.',
+           globalalign.LeastSquaresGlobalAlignment,
+           globalalignplots.plot_grid_overlay),
+    Figure('overlap_correlation_grid', 'stitching',
+           'Corrected fov grid, each neighbour edge coloured by the '
+           'correlation of the overlap.',
+           globalalign.LeastSquaresGlobalAlignment,
+           globalalignplots.plot_overlap_correlation_grid),
+    Figure('overlap_correlation_histogram', 'stitching',
+           'Histogram of the overlap correlation over all neighbour edges.',
+           globalalign.LeastSquaresGlobalAlignment,
+           globalalignplots.plot_overlap_correlation_histogram),
+
+    *_plot_class_figures(
+        optimizationplots, 'optimize_task', 'optimize',
+        optimize.OptimizeIteration, {
+            'OptimizationScaleFactorsPlot':
+                'Scale factor of each bit (x) at each iteration (y).',
+            'ScaleFactorVsBitNumberPlot':
+                'Scale factor of each bit: the last iteration as points '
+                'coloured by colour channel, earlier iterations as grey '
+                'lines.',
+            'OptimizationBarcodeCountsPlot':
+                'Count of each barcode (x) at each iteration (y).',
+        }, figureClass=LastIterationFigure),
+
+    *_plot_class_figures(
+        decodeplots, 'decode_task', 'decode', decode.Decode, {
+            'DecodedBarcodeAbundancePlot':
+                'Count of each barcode before filtering, sorted, coding '
+                'and blank.',
+            'AreaDistributionPlot':
+                'Histogram of barcode area in pixels.',
+            'MeanIntensityDistributionPlot':
+                'Histogram of barcode mean intensity (log10).',
+            'AreaIntensityViolinPlot':
+                'Mean intensity (log10) of the barcodes of each area.',
+            'MinimumDistanceDistributionPlot':
+                'Histogram of the distance from each barcode to the '
+                'nearest codebook entry.',
+        }),
+
+    *_plot_class_figures(
+        filterplots, 'filter_task', 'filter',
+        filterbarcodes.AbstractFilterBarcodes, {
+            'FilteredBarcodeAbundancePlot':
+                'Count of each barcode after filtering, sorted, coding '
+                'and blank.',
+            'CodingBarcodeSpatialDistribution':
+                'Density of coding barcodes over the whole sample.',
+            'BlankBarcodeSpatialDistribution':
+                'Density of blank barcodes over the whole sample.',
+            'CodingBarcodeFOVDistributionPlot':
+                'Where coding barcodes fall inside the fov, summed over '
+                'all fovs.',
+            'BlankBarcodeFOVDistributionPlot':
+                'Where blank barcodes fall inside the fov, summed over '
+                'all fovs.',
+            'BarcodeRadialDensityPlot':
+                'Barcode density against distance from the fov centre, '
+                'single-colour and multi-colour barcodes.',
+            'AdaptiveFilterMisidentificationVsAbundance':
+                'Barcodes kept against misidentification rate, with the '
+                'chosen threshold circled.',
+            'AdaptiveFilterCountsPerArea':
+                'Barcode count per area, all and passed filtering.',
+            'AdaptiveFilterBarcodeDistributionPlots':
+                'For each area: intensity against minimum distance for '
+                'all barcodes, blank barcodes, the blank fraction and '
+                'the accepted bins.',
+        }),
+
+    *_plot_class_figures(
+        segmentationplots, 'segment_task', 'segmentation',
+        segment.FeatureSavingAnalysisTask, {
+            'SegmentationBoundaryPlot':
+                'Cell boundaries of the whole sample, and of one fov in '
+                'its middle. The vector version is the svg of the same '
+                'name.',
+        }),
+
+    Figure('memory_summary', 'resources',
+           'Memory used and requested per job, for every task.',
+           slurmreport.SlurmReport,
+           _summary(resourceplots.plot_memory_summary)),
+    Figure('time_summary', 'resources',
+           'Time used, requested and queued per job, for every task.',
+           slurmreport.SlurmReport,
+           _summary(resourceplots.plot_time_summary)),
+    TaskReportFigures(),
+]
+
+
+def figures_for_task(task) -> List[Figure]:
+    """The entries of FIGURES that belong to task, in order."""
+    return [f for f in FIGURES if isinstance(task, f.taskClass)]

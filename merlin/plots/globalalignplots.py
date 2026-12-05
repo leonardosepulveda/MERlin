@@ -1,38 +1,15 @@
-"""Verification figures for merlin.analysis.globalalign's
-LeastSquaresGlobalAlignment, generated automatically once that task
-completes (see AnalysisTask._generate_verification_figures's own
-docstring for why these are plain functions here rather than
-merlin.plots' AbstractPlot/PlotEngine classes -- they are a single
-task's own quick self-check, not a plot built from several tasks
-together). LeastSquaresGlobalAlignment._generate_verification_figures
-just calls generate_all(self).
+"""Figures for merlin.analysis.globalalign's LeastSquaresGlobalAlignment.
+Each function returns a matplotlib figure (or None if there is nothing
+to draw); merlin.plots.registry lists them and MakeFigures saves them.
 """
 
-import logging
 import numpy as np
 import pandas as pd
 import matplotlib.patches as mpatches
 from matplotlib import pyplot as plt
 
 
-def generate_all(alignTask) -> None:
-    """Generate every LeastSquaresGlobalAlignment verification figure.
-
-    Each plot is independently guarded -- e.g. an isolated fov with no
-    surviving neighbour correspondence at all still gets a grid-overlay
-    figure even though the direction-reliability one has nothing to show.
-    """
-    for plotFunction in (plot_direction_reliability, plot_grid_overlay,
-                         plot_overlap_correlation_grid,
-                         plot_overlap_correlation_histogram):
-        try:
-            plotFunction(alignTask)
-        except Exception:
-            logging.getLogger(alignTask.analysisName).exception(
-                'Failed to generate a %s verification figure' % plotFunction.__name__)
-
-
-def plot_direction_reliability(alignTask) -> None:
+def plot_direction_reliability(alignTask):
     """Per-direction deviation scatter -- ``measured_xy - nominal_xy``
     for every KEPT correspondence, colored by direction. A tight cluster
     for a direction means that direction's registration is reproducible;
@@ -66,11 +43,10 @@ def plot_direction_reliability(alignTask) -> None:
     ax.set_title('%s: per-direction deviation (%i kept correspondences)'
                  % (alignTask.analysisName, len(kept)))
     ax.legend()
-    alignTask.dataSet.save_task_figure(alignTask, fig, 'direction_reliability')
-    plt.close(fig)
+    return fig
 
 
-def plot_grid_overlay(alignTask) -> None:
+def plot_grid_overlay(alignTask):
     """Overlay each fov's corrected boundary on its original (nominal)
     boundary, at true physical scale -- mirrors the real-data comparison
     in the sibling MERci project's `notebooks/tests/
@@ -118,8 +94,7 @@ def plot_grid_overlay(alignTask) -> None:
     ax.set_title(
         '%s: corrected vs. nominal fov grid (mean shift=%.3f um, max=%.3f um)'
         % (alignTask.analysisName, shiftUm.mean(), shiftUm.max()))
-    alignTask.dataSet.save_task_figure(alignTask, fig, 'grid_overlay')
-    plt.close(fig)
+    return fig
 
 
 def _load_overlap_correlation_edges(alignTask) -> pd.DataFrame:
@@ -145,7 +120,7 @@ def _load_overlap_correlation_edges(alignTask) -> pd.DataFrame:
     return edgeDF.groupby(['fov_a', 'fov_b'], as_index=False)['correlation'].mean()
 
 
-def plot_overlap_correlation_grid(alignTask) -> None:
+def plot_overlap_correlation_grid(alignTask):
     """The corrected grid only (no nominal comparison, unlike
     `grid_overlay`), with a line between every pair of neighbouring
     fovs colored by the Pearson correlation of their overlap region AT
@@ -191,11 +166,10 @@ def plot_overlap_correlation_grid(alignTask) -> None:
     scalarMappable = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
     scalarMappable.set_array([])
     fig.colorbar(scalarMappable, ax=ax, label='overlap correlation')
-    alignTask.dataSet.save_task_figure(alignTask, fig, 'overlap_correlation_grid')
-    plt.close(fig)
+    return fig
 
 
-def plot_overlap_correlation_histogram(alignTask) -> None:
+def plot_overlap_correlation_histogram(alignTask):
     """Histogram of the same per-edge overlap correlations drawn as
     lines in `overlap_correlation_grid` -- summarizes the whole grid's
     overlap agreement into one distribution.
@@ -210,5 +184,4 @@ def plot_overlap_correlation_histogram(alignTask) -> None:
     ax.set_ylabel('number of neighbor edges')
     ax.set_title('%s: overlap correlation distribution (%i edges, mean=%.3f)'
                  % (alignTask.analysisName, len(edgeDF), edgeDF['correlation'].mean()))
-    alignTask.dataSet.save_task_figure(alignTask, fig, 'overlap_correlation_histogram')
-    plt.close(fig)
+    return fig

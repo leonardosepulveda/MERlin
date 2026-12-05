@@ -199,6 +199,10 @@ major version).
   - Its memory and time estimates are now set (6 GB, 10 min).
   - `make_a_buffered_copy` no longer prints every z index, and
     `contains_positions` no longer rounds the caller's z in place.
+- `MinimumDistanceDistributionPlot` was empty: distances were binned as
+  log10 into bins made for the raw values.
+- The per-task resource figure read the requested memory without its
+  last digit when sacct reported it as `11000M`.
 
 ### Added
 - SumSignal `z_index: all` sums each cell over every plane where it has
@@ -363,3 +367,30 @@ major version).
 - OptimizeIteration's default `area_threshold` is 3 (was 4), matching
   the `minimum_area: 3` that Decode is run with, since both now mean
   "spots of N px or more". Only configs that leave it out change.
+- **Breaking:** all figures are drawn by one task, `MakeFigures`
+  (`merlin.analysis.makefigures`), from one list of figures
+  (`merlin/plots/registry.py`). The workflow has a single figure rule,
+  which runs after all other tasks; `SnakefileGenerator` adds it, so
+  recipes do not change. The per-task `<Task>Figures` rules, the
+  `_generate_verification_figures` hook and `generate_figures()` are
+  gone. Cluster resource entries named `<Task>Figures` are no longer
+  used; give `MakeFigures` an entry instead.
+  - `merlin --figures-only` (with or without `-t`) draws the figures of
+    the tasks completed so far, and can be run while the analysis is
+    running. Figures newer than their task's results are skipped.
+  - `figures.json` in the figures folder lists every current figure
+    (file, task, group, caption).
+  - SlurmReport and RegistrationDiagnostics figures are saved in the
+    figures folder too (png only), not in their task folders.
+    RegistrationDiagnostics saves its camera template for the figure.
+  - Optimize figures are drawn for the last iteration only: the two
+    history figures already contain the earlier iterations, and the
+    scale factor figure shows them as grey lines.
+  - SegmentationBoundaryPlot is a real image (whole sample and one fov);
+    the svg is saved next to it in the figures folder.
+  - The two whole-sample barcode density maps, which only
+    PlotPerformance drew, are drawn again.
+
+### Removed
+- `PlotPerformance` and `PlotEngine`; `MakeFigures` draws their plots.
+- SlurmReport no longer uploads its tables to an outside server.

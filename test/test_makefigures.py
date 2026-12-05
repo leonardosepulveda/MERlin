@@ -207,3 +207,27 @@ def test_every_registered_group_is_known():
     assert {f.group for f in registry.FIGURES} <= set(registry.GROUPS)
     names = [(f.taskClass, f.name) for f in registry.FIGURES]
     assert len(names) == len(set(names))
+
+
+def test_cache_is_cleared_only_when_older_than_its_task(
+        simple_merfish_data, test_figures):
+    task = FigureTask(simple_merfish_data, analysisName='cacheTask')
+    task.save()
+    task.run()
+    figureTask = _make_figures(simple_merfish_data)
+    cachePath = os.path.join(
+        simple_merfish_data.get_analysis_subdirectory(figureTask, 'cache'),
+        'cacheTask')
+    os.makedirs(cachePath)
+    cachedFile = os.path.join(cachePath, 'summary.npy')
+    open(cachedFile, 'w').close()
+    doneTime = os.path.getmtime(
+        simple_merfish_data.analysis_done_filename(task))
+
+    os.utime(cachedFile, (doneTime + 10, doneTime + 10))
+    figureTask._clear_cache(task)
+    assert os.path.exists(cachedFile)
+
+    os.utime(cachedFile, (doneTime - 10, doneTime - 10))
+    figureTask._clear_cache(task)
+    assert not os.path.exists(cachePath)

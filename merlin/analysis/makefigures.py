@@ -44,11 +44,13 @@ class MakeFigures(analysistask.AnalysisTask):
         if 'run_after_tasks' not in self.parameters:
             self.parameters['run_after_tasks'] = []
 
+    # Measured on a sample of 2.2 million cells: 3.3 GB at the peak and
+    # 4 h on one cpu, most of it the Decode and segmentation figures.
     def get_estimated_memory(self):
-        return 16000
+        return 8000
 
     def get_estimated_time(self):
-        return 240
+        return 480
 
     def get_dependencies(self):
         return self.parameters['run_after_tasks']
@@ -75,15 +77,25 @@ class MakeFigures(analysistask.AnalysisTask):
 
     def _clear_cache(self, task) -> None:
         """Delete what earlier figures of task cached (the summaries the
-        AbstractPlot classes save, see PlotMetadata): they describe the
-        results task had then, and task has finished again since."""
+        AbstractPlot classes save, see PlotMetadata) if it is older than
+        task's results: it describes the results task had then, and task
+        has finished again since. A cache made after task finished is
+        kept, so drawing one missing figure again does not read all the
+        results again."""
         cacheDirectory = self.dataSet.get_analysis_subdirectory(
             self, 'cache', create=False)
         if not os.path.isdir(cacheDirectory):
             return
+        doneTime = os.path.getmtime(
+            self.dataSet.analysis_done_filename(task))
         for name in os.listdir(cacheDirectory):
-            if task.get_analysis_name() in name.split('+'):
-                shutil.rmtree(os.path.join(cacheDirectory, name))
+            if task.get_analysis_name() not in name.split('+'):
+                continue
+            path = os.path.join(cacheDirectory, name)
+            fileTimes = [os.path.getmtime(os.path.join(root, f))
+                         for root, _, files in os.walk(path) for f in files]
+            if fileTimes and min(fileTimes) < doneTime:
+                shutil.rmtree(path)
 
     def make_figures(self, taskNames: Optional[List[str]] = None) -> None:
         """Draw every figure that is missing or older than its task, and

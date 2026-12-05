@@ -52,3 +52,50 @@ def test_radial_distribution_matches_per_row_distances():
          for _, r in selected.iterrows()], bins=m.radialBins)[0]
 
     assert np.array_equal(m._radial_distribution(barcodes, ids), expected)
+
+
+def test_histogram_bars_span_their_own_bins():
+    """Bins that do not start at zero must not shift or widen the bars."""
+    from matplotlib import pyplot as plt
+    from merlin.plots import decodeplots
+
+    binEdges = np.linspace(2.0, 3.0, 11)
+    fig = plt.figure()
+    decodeplots._bar_histogram(binEdges, np.arange(10))
+    bars = fig.axes[0].patches
+    plt.close(fig)
+
+    assert np.allclose([b.get_x() for b in bars], binEdges[:-1])
+    assert np.allclose([b.get_width() for b in bars], 0.1)
+
+
+def test_spatial_counts_are_shown_with_x_across_and_y_up():
+    """Counts are indexed [x bin, y bin]; a count at high x and low y
+    must be drawn at the right and at the bottom."""
+    from types import SimpleNamespace
+    from matplotlib import pyplot as plt
+    from merlin.plots import filterplots
+
+    counts = np.zeros((4, 2))
+    counts[3, 0] = 1
+    metadata = SimpleNamespace(spatialXBins=np.arange(0, 50, 10),
+                               spatialYBins=np.arange(100, 130, 10))
+    fig = plt.figure()
+    ax = fig.add_subplot(111)
+    filterplots._show_spatial_counts(ax, metadata, counts)
+    image = ax.images[0]
+    shown = image.get_array()
+    plt.close(fig)
+
+    assert shown.shape == (2, 4)
+    assert shown[0, 3] == 1
+    assert image.origin == 'lower'
+    assert list(image.get_extent()) == [0, 40, 100, 120]
+
+
+def test_segmentation_zoom_skips_empty_fovs():
+    from merlin.plots.segmentationplots import SegmentationBoundaryPlot
+
+    assert SegmentationBoundaryPlot._typical_fov(
+        {0: 0, 1: 5, 2: 0, 3: 90, 4: 40}) == 4
+    assert SegmentationBoundaryPlot._typical_fov({0: 0, 1: 0}) is None

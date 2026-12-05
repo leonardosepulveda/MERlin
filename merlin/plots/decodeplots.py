@@ -6,6 +6,11 @@ from merlin.plots._base import AbstractPlot, PlotMetadata
 from merlin.analysis import filterbarcodes
 
 
+def _bar_histogram(binEdges, counts) -> None:
+    """Draw counts as bars that each span their own bin."""
+    plt.bar(binEdges[:-1], counts, width=np.diff(binEdges), align='edge')
+
+
 class MinimumDistanceDistributionPlot(AbstractPlot):
 
     def __init__(self, analysisTask):
@@ -21,12 +26,9 @@ class MinimumDistanceDistributionPlot(AbstractPlot):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
 
-        distanceX = decodeMetadata.distanceBins[:-1]
-        shift = (distanceX[0] + distanceX[1]) / 2
-        distanceX = [x + shift for x in distanceX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(distanceX, decodeMetadata.distanceCounts)
+        _bar_histogram(decodeMetadata.distanceBins,
+                       decodeMetadata.distanceCounts)
         plt.xlabel('Barcode distance')
         plt.ylabel('Count')
         plt.title('Distance distribution for all barcodes')
@@ -48,13 +50,8 @@ class AreaDistributionPlot(AbstractPlot):
     def _generate_plot(self, inputTasks, inputMetadata):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
-        areaX = decodeMetadata.areaBins[:-1]
-        shift = (areaX[0] + areaX[1]) / 2
-        areaX = [x + shift for x in areaX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(areaX, decodeMetadata.areaCounts,
-                width=2*shift)
+        _bar_histogram(decodeMetadata.areaBins, decodeMetadata.areaCounts)
         plt.xlabel('Barcode area (pixels)')
         plt.ylabel('Count')
         plt.title('Area distribution for all barcodes')
@@ -76,13 +73,9 @@ class MeanIntensityDistributionPlot(AbstractPlot):
     def _generate_plot(self, inputTasks, inputMetadata):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
-        intensityX = decodeMetadata.intensityBins[:-1]
-        shift = (intensityX[0] + intensityX[1]) / 2
-        intensityX = [x + shift for x in intensityX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(intensityX, decodeMetadata.intensityCounts,
-                width=2*shift)
+        _bar_histogram(decodeMetadata.intensityBins,
+                       decodeMetadata.intensityCounts)
         plt.xlabel('Mean intensity ($log_{10}$)')
         plt.ylabel('Count')
         plt.title('Intensity distribution for all barcodes')

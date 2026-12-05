@@ -16,7 +16,7 @@ class SegmentationBoundaryPlot(AbstractPlot):
     SIMPLIFY_TOLERANCE_UM = 0.5
 
     # The png shows the whole sample at OVERVIEW_PIXELS along its longer
-    # side, next to one fov-sized window at ZOOM_PIXELS, where single
+    # side, next to the cells of one fov at ZOOM_PIXELS, where single
     # cells can be told apart.
     OVERVIEW_PIXELS = 3000
     ZOOM_PIXELS = 1500
@@ -42,18 +42,32 @@ class SegmentationBoundaryPlot(AbstractPlot):
         # figure, and as lines into two small images that make the
         # figure itself.
         extent = self._sample_extent(dataSet)
-        zoomExtent = self._zoom_extent(dataSet)
         overview = _BoundaryImage(extent, self.OVERVIEW_PIXELS)
-        zoom = _BoundaryImage(zoomExtent, self.ZOOM_PIXELS)
         svgPath = self._svg_path(dataSet, segmentTask)
-        cellCount = self._write_boundaries(
-            svgPath, dataSet, featureDB, extent, [overview, zoom])
+        cellCounts = self._write_boundaries(
+            svgPath, dataSet, featureDB, extent, overview)
 
         fig, axes = plt.subplots(1, 2, figsize=(16, 8))
-        for ax, image, title in (
-                (axes[0], overview, '%s: %i cell boundaries'
-                 % (segmentTask.get_analysis_name(), cellCount)),
-                (axes[1], zoom, 'one fov in the middle of the sample')):
+        panels = [(axes[0], overview, '%s: %i cell boundaries'
+                   % (segmentTask.get_analysis_name(),
+                      sum(cellCounts.values())))]
+        zoomFov = self._typical_fov(cellCounts)
+        if zoomFov is None:
+            axes[1].axis('off')
+        else:
+            # The zoom is drawn from a second read of that one fov.
+            boundaries = self._fov_boundaries(featureDB, zoomFov)
+            allPoints = np.concatenate(boundaries)
+            zoomExtent = (*allPoints.min(axis=0), *allPoints.max(axis=0))
+            zoom = _BoundaryImage(zoomExtent, self.ZOOM_PIXELS)
+            zoom.draw(boundaries)
+            panels.append((axes[1], zoom, 'the %i cells of fov %s'
+                           % (len(boundaries), zoomFov)))
+            minX, minY, maxX, maxY = zoomExtent
+            axes[0].plot([minX, maxX, maxX, minX, minX],
+                         [minY, minY, maxY, maxY, minY],
+                         color='tab:red', lw=1)
+        for ax, image, title in panels:
             minX, minY, maxX, maxY = image.extent
             ax.imshow(image.pixels, cmap='gray_r', vmin=0, vmax=255,
                       extent=(minX, maxX, minY, maxY),
@@ -61,9 +75,6 @@ class SegmentationBoundaryPlot(AbstractPlot):
             ax.set_xlabel('x (microns)')
             ax.set_ylabel('y (microns)')
             ax.set_title(title)
-        minX, minY, maxX, maxY = zoomExtent
-        axes[0].plot([minX, maxX, maxX, minX, minX],
-                     [minY, minY, maxY, maxY, minY], color='tab:red', lw=1)
         fig.text(0.5, 0.01, 'vector version: %s' % os.path.basename(svgPath),
                  ha='center', fontsize=8)
         return fig
@@ -94,22 +105,36 @@ class SegmentationBoundaryPlot(AbstractPlot):
         margin = 0.02 * max(maxX - minX, maxY - minY)
         return minX - margin, minY - margin, maxX + margin, maxY + margin
 
-    def _zoom_extent(self, dataSet):
-        """The frame of the fov nearest the middle of the fov grid."""
-        frameWidthUm, frameHeightUm = self._frame_size_um(dataSet)
-        offsets = np.array(
-            [dataSet.get_fov_offset(f) for f in dataSet.get_fovs()])
-        x, y = offsets[np.argmin(
-            np.linalg.norm(offsets - offsets.mean(axis=0), axis=1))]
-        return (x - frameWidthUm / 2, y - frameHeightUm / 2,
-                x + frameWidthUm / 2, y + frameHeightUm / 2)
+    @staticmethod
+    def _typical_fov(cellCounts):
+        """The fov whose number of cells is the median over the fovs that
+        have cells, or None if no fov has any. The fov in the middle of
+        the grid can be empty (a hole in the tissue)."""
+        withCells = sorted((count, fov) for fov, count in cellCounts.items()
+                           if count > 0)
+        return withCells[len(withCells) // 2][1] if withCells else None
+
+    def _fov_boundaries(self, featureDB, fov) -> list:
+        """The simplified boundaries of the cells of fov, each an array
+        of (x, y) in microns. Each fov's boundaries are read at that
+        fov's own per-cell occupied z (see the docstring of
+        read_feature_boundaries_at_own_z() for why a single shared
+        z-index isn't enough)."""
+        boundaries = []
+        for features in featureDB.read_feature_boundaries_at_own_z(fov):
+            for feature in features:
+                feature = feature.simplify(self.SIMPLIFY_TOLERANCE_UM)
+                coords = np.asarray(feature.exterior.coords)
+                if len(coords) >= 2:
+                    boundaries.append(coords)
+        return boundaries
 
     def _write_boundaries(self, svgPath, dataSet, featureDB, extent,
-                          images) -> int:
-        """Write every cell boundary to the svg and draw it into each of
-        images. Returns the number of boundaries."""
+                          image) -> dict:
+        """Write every cell boundary to the svg and draw it into image.
+        Returns the number of boundaries of each fov."""
         minX, minY, maxX, maxY = extent
-        cellCount = 0
+        cellCounts = {}
         with open(svgPath, 'w') as svgFile:
             svgFile.write(
                 '<svg xmlns="http://www.w3.org/2000/svg" '
@@ -120,30 +145,19 @@ class SegmentationBoundaryPlot(AbstractPlot):
                 '</style>\n'
                 % (minX, -maxY, maxX - minX, maxY - minY))
 
-            # Stream one fov at a time -- each fov's own boundaries (at
-            # that fov's own per-cell occupied z, via
-            # read_feature_boundaries_at_own_z(); see its docstring for
-            # why a single shared z-index isn't enough) are written out
-            # and discarded before the next fov is read.
+            # Stream one fov at a time: each fov's boundaries are written
+            # out and discarded before the next fov is read.
             for fov in dataSet.get_fovs():
-                featuresForFov = featureDB.read_feature_boundaries_at_own_z(fov)
-                featuresForFov = [x for y in featuresForFov for x in y]
-                boundaries = []
-                for feature in featuresForFov:
-                    feature = feature.simplify(self.SIMPLIFY_TOLERANCE_UM)
-                    coords = np.asarray(feature.exterior.coords)
-                    if len(coords) < 2:
-                        continue
-                    boundaries.append(coords)
+                boundaries = self._fov_boundaries(featureDB, fov)
+                for coords in boundaries:
                     points = ' '.join(
                         '%.1f,%.1f' % (x, -y) for x, y in coords)
                     svgFile.write('<polyline points="%s"/>\n' % points)
-                cellCount += len(boundaries)
-                for image in images:
-                    image.draw(boundaries)
+                cellCounts[fov] = len(boundaries)
+                image.draw(boundaries)
 
             svgFile.write('</svg>\n')
-        return cellCount
+        return cellCounts
 
 
 class _BoundaryImage:

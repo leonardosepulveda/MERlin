@@ -201,6 +201,12 @@ major version).
     `contains_positions` no longer rounds the caller's z in place.
 - `MinimumDistanceDistributionPlot` was empty: distances were binned as
   log10 into bins made for the raw values.
+- The Decode histograms of minimum distance and mean intensity drew
+  their bars too wide and shifted, so they overlapped into one block.
+- The whole-sample maps of coding and blank barcode density
+  (`CodingBarcodeSpatialDistribution`, `BlankBarcodeSpatialDistribution`)
+  were drawn with x and y swapped, and labelled in pixels instead of
+  microns.
 - The per-task resource figure read the requested memory without its
   last digit when sacct reported it as `11000M`.
 

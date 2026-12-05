@@ -7,6 +7,20 @@ from merlin.plots._base import AbstractPlot, PlotMetadata
 from merlin.analysis import filterbarcodes
 
 
+def _show_spatial_counts(ax, spatialMetadata, counts) -> None:
+    """Show barcode counts per bin over the whole sample. counts is
+    indexed [x bin, y bin], so it is transposed to put x across and y
+    up."""
+    xBins, yBins = spatialMetadata.spatialXBins, spatialMetadata.spatialYBins
+    plt.imshow(counts.T, origin='lower',
+               extent=(xBins[0], xBins[-1], yBins[0], yBins[-1]),
+               cmap=plt.get_cmap('Greys'))
+    plt.xlabel('X position (microns)')
+    plt.ylabel('Y position (microns)')
+    cbar = plt.colorbar(ax=ax, shrink=0.6)
+    cbar.set_label('Barcode count', rotation=270, labelpad=15)
+
+
 class CodingBarcodeSpatialDistribution(AbstractPlot):
 
     def __init__(self, analysisTask):
@@ -25,14 +39,8 @@ class CodingBarcodeSpatialDistribution(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/GlobalSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialCodingCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
-        plt.xlabel('X position (pixels)')
-        plt.ylabel('Y position (pixels)')
+        _show_spatial_counts(ax, spatialMetadata, spatialMetadata.spatialCodingCounts)
         plt.title('Spatial distribution of coding barcodes')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
 
         return fig
 
@@ -55,14 +63,8 @@ class BlankBarcodeSpatialDistribution(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/GlobalSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialBlankCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
-        plt.xlabel('X position (pixels)')
-        plt.ylabel('Y position (pixels)')
+        _show_spatial_counts(ax, spatialMetadata, spatialMetadata.spatialBlankCounts)
         plt.title('Spatial distribution of blank barcodes')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
 
         return fig
 

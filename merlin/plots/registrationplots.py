@@ -19,43 +19,45 @@ def plot_registration_diagnostics(diagnosticsTask):
         'round_measurements', diagnosticsTask)
     bands = dataSet.load_dataframe_from_csv(
         'band_measurements', diagnosticsTask)
-    # Runs from before the template was saved have no template to show.
     template = dataSet.load_numpy_analysis_result_if_available(
         'reference_template', diagnosticsTask, None)
     micronsPerPixel = dataSet.get_microns_per_pixel()
 
-    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    # Runs from before the template was saved have none: no panel then.
+    nPanels = 3 if template is not None else 2
+    fig, axes = plt.subplots(1, nPanels, figsize=(6 * nPanels, 6))
     if template is not None:
         low, high = np.percentile(template, [1, 99])
         axes[0].imshow(template, cmap='gray', vmin=low, vmax=high)
-    else:
-        axes[0].text(0.5, 0.5, 'template not saved by this run',
-                     ha='center', va='center', transform=axes[0].transAxes)
-        axes[0].set_axis_off()
-    axes[0].set_title('reference-round camera template')
+        axes[0].set_title('Camera template of the reference round')
+    roundAx, bandAx = axes[-2], axes[-1]
+    variantNames = {'raw': 'raw', 'template': 'template subtracted'}
     if 'last_dy_px' in rounds:
         for (variant, g), marker in zip(rounds.groupby('variant'), 'os'):
             for axis, color in (('dy', '#eb6834'), ('dx', '#2a78d6')):
-                axes[1].scatter(g['first_%s_px' % axis] * micronsPerPixel,
+                roundAx.scatter(g['first_%s_px' % axis] * micronsPerPixel,
                                 g['last_%s_px' % axis] * micronsPerPixel,
                                 s=20, marker=marker, color=color, alpha=0.7,
-                                label='%s %s' % (variant, axis))
-        axes[1].axline((0, 0), slope=1, color='k', lw=1, ls='--')
-        axes[1].legend()
-    axes[1].set_xlabel('shift from first bead frames (um)')
-    axes[1].set_ylabel('shift from last bead frames (um)')
-    axes[1].set_title('check 2: round shift, measured twice')
+                                label='%s, %s' % (axis,
+                                                  variantNames[variant]))
+        roundAx.axline((0, 0), slope=1, color='k', lw=1, ls='--')
+        roundAx.legend()
+    roundAx.set_xlabel('shift from first bead frames (um)')
+    roundAx.set_ylabel('shift from last bead frames (um)')
+    roundAx.set_title('Check 2: round shift, measured twice')
     for x, (variant, kind) in enumerate(
             [(v, k) for v in ('raw', 'template') for k in ('no_overlap', 'real')]):
         g = bands[(bands.variant == variant) & (bands.kind == kind)]
-        axes[2].scatter(np.full(len(g), x) + np.random.default_rng(0).uniform(
+        bandAx.scatter(np.full(len(g), x) + np.random.default_rng(0).uniform(
             -0.2, 0.2, len(g)), g.perpendicular_px.abs().clip(lower=1e-2),
             s=12, alpha=0.7)
-    axes[2].set_yscale('log')
-    axes[2].set_xticks(range(4))
-    axes[2].set_xticklabels(['raw null', 'raw real', 'template null',
-                             'template real'])
-    axes[2].axhline(NULL_BAND_LOCK_PX, color='#c0392b', ls='--', lw=1)
-    axes[2].set_ylabel('|perpendicular band shift| (px)')
-    axes[2].set_title('check 3: stitching bands')
+    bandAx.set_yscale('log')
+    bandAx.set_xticks(range(4))
+    bandAx.set_xticklabels(['raw,\nno overlap', 'raw,\nneighbours',
+                            'template subtracted,\nno overlap',
+                            'template subtracted,\nneighbours'])
+    bandAx.axhline(NULL_BAND_LOCK_PX, color='#c0392b', ls='--', lw=1)
+    bandAx.set_ylabel('|perpendicular band shift| (px)')
+    bandAx.set_title('Check 3: can the beads stitch? Band shift of fovs '
+                     'with and without overlap')
     return fig

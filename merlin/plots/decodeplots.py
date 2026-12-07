@@ -11,6 +11,41 @@ def _bar_histogram(binEdges, counts) -> None:
     plt.bar(binEdges[:-1], counts, width=np.diff(binEdges), align='edge')
 
 
+def plot_barcode_abundance(barcodeCounts, codebook):
+    """Count of each barcode, sorted, coding then blank, and on the right
+    a narrow beeswarm of the same counts, one column each for coding and
+    blank barcodes."""
+    import seaborn
+
+    counts = pandas.Series(np.asarray(barcodeCounts, dtype=float))
+    coding = counts[counts.index.isin(codebook.get_coding_indexes())]\
+        .sort_values(ascending=False)
+    blank = counts[counts.index.isin(codebook.get_blank_indexes())]\
+        .sort_values(ascending=False)
+    colors = {'Coding': 'b', 'Blank': 'r'}
+
+    fig, (rankAx, swarmAx) = plt.subplots(
+        1, 2, figsize=(11, 5), sharey=True,
+        gridspec_kw={'width_ratios': [4, 1]})
+    rankAx.plot(np.arange(len(coding)), np.log10(coding), '.',
+                color=colors['Coding'], label='Coding')
+    rankAx.plot(np.arange(len(coding), len(coding) + len(blank)),
+                np.log10(blank), '.', color=colors['Blank'], label='Blank')
+    rankAx.set_xlabel('Sorted barcode index')
+    rankAx.set_ylabel('Count (log10)')
+    rankAx.set_title('Barcode abundances')
+    rankAx.legend()
+
+    swarmDF = pandas.concat([
+        pandas.DataFrame({'kind': kind, 'count': np.log10(values)})
+        for kind, values in (('Coding', coding), ('Blank', blank))])
+    seaborn.swarmplot(data=swarmDF, x='kind', y='count', hue='kind',
+                      palette=colors, size=3, legend=False, ax=swarmAx)
+    swarmAx.set_xlabel('')
+    swarmAx.set_ylabel('')
+    return fig
+
+
 class MinimumDistanceDistributionPlot(AbstractPlot):
 
     def __init__(self, analysisTask):
@@ -100,27 +135,7 @@ class DecodedBarcodeAbundancePlot(AbstractPlot):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
 
-        barcodeCounts = decodeMetadata.barcodeCounts
-        countDF = pandas.DataFrame(decodeMetadata.barcodeCounts,
-                                   index=np.arange(len(barcodeCounts)),
-                                   columns=['counts'])
-
-        codingDF = countDF[countDF.index.isin(codebook.get_coding_indexes())]\
-            .sort_values(by='counts', ascending=False)
-        blankDF = countDF[countDF.index.isin(codebook.get_blank_indexes())]\
-            .sort_values(by='counts', ascending=False)
-
-        fig = plt.figure(figsize=(10, 5))
-        plt.plot(np.arange(len(codingDF)), np.log10(codingDF['counts']),
-                 'b.')
-        plt.plot(np.arange(len(codingDF), len(countDF)),
-                 np.log10(blankDF['counts']), 'r.')
-        plt.xlabel('Sorted barcode index')
-        plt.ylabel('Count (log10)')
-        plt.title('Barcode abundances')
-        plt.legend(['Coding', 'Blank'])
-
-        return fig
+        return plot_barcode_abundance(decodeMetadata.barcodeCounts, codebook)
 
 
 class AreaIntensityViolinPlot(AbstractPlot):

@@ -257,14 +257,13 @@ def test_resource_figures_are_drawn_from_the_saved_tables(
         simple_merfish_data.save_dataframe_to_csv(
             report, taskName, reportTask, 'reports')
 
-    assert resourceplots.report_names(reportTask) == ['taskA', 'taskB']
+    assert list(resourceplots.load_reports(reportTask)) == ['taskA', 'taskB']
     reports = resourceplots.load_reports(reportTask)
     assert reports['taskA']['Elapsed'].iloc[0] == pandas.Timedelta(
         hours=3, minutes=38, seconds=1)
     assert list(resourceplots._megabytes(reports['taskA']['ReqMem'])) \
         == [11000, 11000]
-    for fig in (resourceplots.plot_task_report(reports['taskA'], 'taskA'),
-                resourceplots.plot_memory_summary(reports),
+    for fig in (resourceplots.plot_memory_summary(reports),
                 resourceplots.plot_time_summary(reports)):
         assert fig is not None
         plt.close(fig)

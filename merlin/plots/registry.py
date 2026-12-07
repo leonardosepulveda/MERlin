@@ -136,31 +136,6 @@ class LastIterationFigure(PlotClassFigure):
         return [] if isPrevious else super().items(task, context)
 
 
-class TaskReportFigures(Figure):
-    """One figure of memory, time and disk use for each task SlurmReport
-    saved a table for."""
-
-    def __init__(self):
-        super().__init__(
-            'task_report', 'resources',
-            'Memory used and requested, time queued, elapsed and '
-            'requested, and disk read and written, per job of %s.',
-            slurmreport.SlurmReport)
-
-    def items(self, task, context):
-        # The tables are read when the first figure is drawn, not here.
-        reports = {}
-
-        def draw(taskName):
-            if not reports:
-                reports.update(resourceplots.load_reports(task))
-            return resourceplots.plot_task_report(reports[taskName], taskName)
-
-        return [(taskName, self.caption % taskName,
-                 lambda taskName=taskName: draw(taskName))
-                for taskName in resourceplots.report_names(task)]
-
-
 def _summary(plotFunction) -> Callable:
     return lambda task: plotFunction(resourceplots.load_reports(task))
 
@@ -174,14 +149,24 @@ def _plot_class_figures(plotModule, role, group, taskClass, captions,
 
 FIGURES = [
     Figure('drift_qc', 'registration',
-           'Bead shift of each round against the reference round: shift '
-           'vectors, histogram of shift distance, and shift distance '
-           'minus the median for every data channel and fov.',
+           'Bead shift of each hybridization round against the reference '
+           'round: shift vectors, histogram of shift distance, and shift '
+           'distance minus the median for every round and fov. Data '
+           'channels imaged in one round share its shift.',
            warp.FiducialCorrelationWarp, warpplots.generate_drift_qc),
     Figure('registration_diagnostics', 'registration',
-           'Camera template of the reference round; round shift measured '
-           'from the first and from the last bead frames; perpendicular '
-           'shift of the stitching bands, null against real.',
+           'A check, on a subset of fovs, that the beads drive '
+           'registration and stitching rather than the camera\'s fixed '
+           'pattern. Raw: bead images as they are; template subtracted: '
+           'after subtracting the camera template (the pixel-wise median '
+           'bead image of other fovs). Check 2: each round\'s shift '
+           'measured from the first and from the last bead frame, which '
+           'should agree '
+           '(diagonal). Check 3: shift between the facing edge bands of '
+           'two fovs, for neighbours and for fovs that do not overlap; '
+           'non-overlapping bands should give large random shifts, shifts '
+           'below the red line (1 px) mean the pattern locks them. The '
+           'camera template is shown if the run saved it.',
            registrationdiagnostics.RegistrationDiagnostics,
            registrationplots.plot_registration_diagnostics),
 
@@ -191,10 +176,18 @@ FIGURES = [
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_direction_reliability),
     Figure('grid_overlay', 'stitching',
-           'Corrected fov boundaries drawn over the nominal ones, at true '
-           'scale.',
+           'Outline of the whole fov grid (outer boundary and holes), '
+           'nominal and corrected.',
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_grid_overlay),
+    Figure('corner_zooms', 'stitching',
+           'DAPI of four fovs around their shared corner, placed at the '
+           'nominal (top) and corrected (bottom) positions, for the corner '
+           'with the highest and the lowest mean overlap correlation. Fovs '
+           'in magenta and green; where they agree they add to white. '
+           'Dashed: fov borders.',
+           globalalign.LeastSquaresGlobalAlignment,
+           globalalignplots.plot_corner_zooms),
     Figure('overlap_correlation_grid', 'stitching',
            'Corrected fov grid, each neighbour edge coloured by the '
            'correlation of the overlap.',
@@ -209,20 +202,24 @@ FIGURES = [
         optimizationplots, 'optimize_task', 'optimize',
         optimize.OptimizeIteration, {
             'OptimizationScaleFactorsPlot':
-                'Scale factor of each bit (x) at each iteration (y).',
+                'Scale factor of each bit at each iteration: as a heatmap '
+                '(left) and as one line per bit, coloured by colour '
+                'channel (right).',
             'ScaleFactorVsBitNumberPlot':
                 'Scale factor of each bit: the last iteration as points '
                 'coloured by colour channel, earlier iterations as grey '
                 'lines.',
             'OptimizationBarcodeCountsPlot':
-                'Count of each barcode (x) at each iteration (y).',
+                'Count of each barcode at each iteration, log scale: as a '
+                'heatmap (left) and as one line per barcode, coding and '
+                'blank (right).',
         }, figureClass=LastIterationFigure),
 
     *_plot_class_figures(
         decodeplots, 'decode_task', 'decode', decode.Decode, {
             'DecodedBarcodeAbundancePlot':
                 'Count of each barcode before filtering, sorted, coding '
-                'and blank.',
+                'and blank; right, the same counts as a beeswarm.',
             'AreaDistributionPlot':
                 'Histogram of barcode area in pixels.',
             'MeanIntensityDistributionPlot':
@@ -239,7 +236,7 @@ FIGURES = [
         filterbarcodes.AbstractFilterBarcodes, {
             'FilteredBarcodeAbundancePlot':
                 'Count of each barcode after filtering, sorted, coding '
-                'and blank.',
+                'and blank; right, the same counts as a beeswarm.',
             'CodingBarcodeSpatialDistribution':
                 'Density of coding barcodes over the whole sample.',
             'BlankBarcodeSpatialDistribution':
@@ -281,7 +278,6 @@ FIGURES = [
            'Time used, requested and queued per job, for every task.',
            slurmreport.SlurmReport,
            _summary(resourceplots.plot_time_summary)),
-    TaskReportFigures(),
 ]
 
 

@@ -9,6 +9,7 @@ from matplotlib import pyplot as plt
 
 import merlin
 from merlin.core import analysistask
+from merlin.plots import _style
 
 plt.style.use(
         os.sep.join([os.path.dirname(merlin.__file__),
@@ -138,6 +139,7 @@ class MakeFigures(analysistask.AnalysisTask):
                         try:
                             fig = draw()
                             if fig is not None:
+                                _style.finish_figure(fig)
                                 self.dataSet.save_task_figure(
                                     task, fig, figureName)
                         except Exception:

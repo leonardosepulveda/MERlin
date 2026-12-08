@@ -298,8 +298,15 @@ def plot_volume_within_fov(exportTask, nBins: int):
             'y': stats.binned_statistic_2d(
                 row[known], depth[known], volume[known], 'median',
                 bins=[rowEdges, depthEdges]).statistic}
-    # One colour scale for all panels, from the top view's bins.
-    low, high = np.nanpercentile(top, [2, 98])
+    # One colour scale for all panels, from the bins inside the area no
+    # neighbour overlaps: cells cut by the frame edge are small and would
+    # otherwise set the scale (they saturate dark instead).
+    overlap = _overlap_px(exportTask.dataSet)
+    colCentres = (colEdges[:-1] + colEdges[1:]) / 2
+    rowCentres = (rowEdges[:-1] + rowEdges[1:]) / 2
+    inner = np.ix_((rowCentres > overlap) & (rowCentres < height - overlap),
+                   (colCentres > overlap) & (colCentres < width - overlap))
+    low, high = np.nanpercentile(top[inner], [2, 98])
     imageArgs = dict(cmap='viridis', vmin=low, vmax=high, aspect='auto',
                      interpolation='nearest')
 
@@ -309,7 +316,6 @@ def plot_volume_within_fov(exportTask, nBins: int):
     topAx = fig.add_subplot(grid[0, 0])
     # Row 0 at the top, as the camera image.
     image = topAx.imshow(top, extent=(0, width, height, 0), **imageArgs)
-    overlap = _overlap_px(exportTask.dataSet)
     topAx.add_patch(plt.Rectangle(
         (overlap, overlap), width - 2 * overlap, height - 2 * overlap,
         fill=False, edgecolor='w', lw=1.5, ls='--',
@@ -317,7 +323,8 @@ def plot_volume_within_fov(exportTask, nBins: int):
     topAx.legend(loc='upper left', fontsize=8, framealpha=0.6)
     topAx.set_ylabel('Row (pixels)')
     topAx.set_title('Median cell volume by position in the fov, all fovs '
-                    'pooled (%i x %i bins, %.0f cells per bin)'
+                    'pooled (%i x %i bins, %.0f cells per bin); colours '
+                    'span the 2nd to 98th percentile inside the dashed area'
                     % (nBins, nBins, len(volume) / nBins ** 2))
     if hasDepth:
         xAx = fig.add_subplot(grid[1, 0], sharex=topAx)

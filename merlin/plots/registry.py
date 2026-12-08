@@ -182,7 +182,8 @@ FIGURES = [
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_grid_overlay),
     Figure('corner_zooms', 'stitching',
-           'Four fovs around their shared corner, for the corner with the '
+           '40 x 40 um around the shared corner of four fovs, for the '
+           'corner with the '
            'highest and the lowest mean bead overlap correlation. Rows: '
            'DAPI (max projection) and the beads the fovs were stitched on, '
            'each placed at the nominal and at the corrected positions. '

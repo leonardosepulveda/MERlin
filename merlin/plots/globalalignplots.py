@@ -338,6 +338,4 @@ def plot_corner_zooms(alignTask):
                              % (label, ', '.join(map(str, blockFovs)), score))
             if column == 0:
                 ax.set_ylabel('%s, %s' % (imageName, positionName))
-    fig.suptitle('%i x %i um around the corner of four fovs'
-                 % (2 * CORNER_HALF_UM, 2 * CORNER_HALF_UM))
     return fig

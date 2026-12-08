@@ -40,3 +40,13 @@ def test_drift_rounds_label_channels_of_one_round_together():
 
     assert warpplots._round_labels(DataOrganization()) == {
         0: '1', 1: '1', 2: '2', 3: '2', 4: 'DAPI'}
+
+
+def test_pyplot_calls_after_a_colorbar_still_go_to_its_axes():
+    fig = plt.figure()
+    ax = fig.add_subplot(111)
+    image = plt.imshow(np.zeros((3, 3)))
+    _style.colorbar(image, ax, 'value')
+    plt.title('title')
+    assert ax.get_title() == 'title'
+    plt.close(fig)

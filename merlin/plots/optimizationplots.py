@@ -37,8 +37,9 @@ def _history_figure(history, xLabel, valueLabel, lineColors, legend,
     heatAx.set_yticks(range(len(history)))
     iterations = np.arange(len(history))
     for item, color in enumerate(lineColors):
+        # Blank barcodes (red) on top of the many coding ones.
         lineAx.plot(iterations, history[:, item], '-', color=color, lw=0.8,
-                    alpha=0.6)
+                    alpha=0.6, zorder=3 if color == 'r' else 2)
     if log:
         lineAx.set_yscale('log')
     else:

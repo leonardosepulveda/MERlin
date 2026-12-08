@@ -16,6 +16,10 @@ def colorbar(mappable, ax, label: str = None):
     cbar = ax.figure.colorbar(mappable, cax=cax)
     if label:
         cbar.set_label(label)
+    cax._isMerlinColorbar = True
+    # Later plt.title / plt.xlabel calls must still go to ax.
+    if plt.fignum_exists(ax.figure.number):
+        plt.sca(ax)
     return cbar
 
 
@@ -51,4 +55,8 @@ def finish_figure(fig) -> None:
     if fig._suptitle is not None and fig._suptitle.get_text():
         fig._suptitle.set_fontsize(TITLE_SIZE)
         _wrap(fig._suptitle, fig.bbox.width * 0.95, renderer)
-    fig.tight_layout(pad=1)
+    # tight_layout leaves no room for colorbars added with colorbar(), so
+    # widen the gaps between columns when a figure has one.
+    hasColorbar = any(getattr(a, '_isMerlinColorbar', False)
+                      for a in fig.axes)
+    fig.tight_layout(pad=1, w_pad=6 if hasColorbar else None)

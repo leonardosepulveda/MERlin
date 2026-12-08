@@ -182,20 +182,24 @@ FIGURES = [
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_grid_overlay),
     Figure('corner_zooms', 'stitching',
-           'DAPI of four fovs around their shared corner, placed at the '
-           'nominal (top) and corrected (bottom) positions, for the corner '
-           'with the highest and the lowest mean overlap correlation. Fovs '
-           'in magenta and green; where they agree they add to white. '
-           'Dashed: fov borders.',
+           'Four fovs around their shared corner, for the corner with the '
+           'highest and the lowest mean bead overlap correlation. Rows: '
+           'DAPI (max projection) and the beads the fovs were stitched on, '
+           'each placed at the nominal and at the corrected positions. '
+           'Fovs in magenta and green; where they agree they add to white. '
+           'Dashed: fov borders. The bead correlation also reflects how '
+           'many and how bright the beads are, not only the alignment.',
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_corner_zooms),
     Figure('overlap_correlation_grid', 'stitching',
            'Corrected fov grid, each neighbour edge coloured by the '
-           'correlation of the overlap.',
+           'correlation of the bead images in the overlap, at the '
+           'corrected positions.',
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_overlap_correlation_grid),
     Figure('overlap_correlation_histogram', 'stitching',
-           'Histogram of the overlap correlation over all neighbour edges.',
+           'Histogram of the bead overlap correlation over all neighbour '
+           'edges, at the corrected positions.',
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_overlap_correlation_histogram),
 
@@ -297,11 +301,14 @@ FIGURES = [
         ('cell_count_map',
          'Number of cells over the whole sample, in bins of 1/8 of a fov.',
          cellplots.plot_cell_count_map),
-        ('cell_volume_within_fov',
-         'Median cell volume by where the cell centre falls in its fov, '
-         'all fovs pooled, 8 x 8 bins: an effect of vignetting on '
-         'segmentation shows as a gradient towards the edges.',
-         cellplots.plot_volume_within_fov),
+        *[('cell_volume_within_fov_%i' % n,
+           'Median cell volume by where the cell centre falls in its fov, '
+           'all fovs pooled, %i x %i bins; dashed: the area no neighbour '
+           'overlaps. Below and right: median volume against tissue depth '
+           'along x and along y. A vignetting effect on segmentation shows '
+           'as a gradient towards the edges.' % (n, n),
+           lambda task, n=n: cellplots.plot_volume_within_fov(task, n))
+          for n in cellplots.IN_FOV_BINS],
     ]],
 
     Figure('memory_summary', 'resources',

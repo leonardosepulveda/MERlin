@@ -234,21 +234,25 @@ def _corner_blocks(alignTask):
     return blocks
 
 
-def _dapi_loader(alignTask):
-    """Loads a fov's DAPI max projection (hot pixels removed), or the
-    image the fovs were stitched on if the data set has no DAPI channel."""
+def _corner_loaders(alignTask) -> dict:
+    """Loaders of a fov's image by name: 'DAPI' (max projection, hot
+    pixels removed), if the data set has a DAPI channel, and 'beads',
+    the image the fovs were stitched and scored on."""
     from merlin.analysis.globalalign import _load_registration_image
 
     dataSet = alignTask.dataSet
-    parameters = dict(alignTask.registrationTask.parameters)
+    registration = alignTask.registrationTask
+    loaders = {}
     names = dataSet.get_data_organization().data['channelName']
     if names.astype(str).str.lower().eq('dapi').any():
-        parameters['max_projection_data_channel'] = 'DAPI'
-        return 'DAPI', lambda fov: _load_registration_image(
-            dataSet, parameters, fov)
-    template = alignTask.registrationTask._fiducial_template()
-    return 'stitching image', lambda fov: _load_registration_image(
-        dataSet, parameters, fov, template)
+        dapiParameters = dict(registration.parameters)
+        dapiParameters['max_projection_data_channel'] = 'DAPI'
+        loaders['DAPI'] = lambda fov: _load_registration_image(
+            dataSet, dapiParameters, fov)
+    template = registration._fiducial_template()
+    loaders['beads'] = lambda fov: _load_registration_image(
+        dataSet, registration.parameters, fov, template)
+    return loaders
 
 
 def _render_corner(images, cornerXY, window, micronsPerPixel):
@@ -278,12 +282,14 @@ def _render_corner(images, cornerXY, window, micronsPerPixel):
 def plot_corner_zooms(alignTask):
     """The best and the worst corner of the grid, where four fovs
     overlap, at nominal and at corrected positions: DAPI (max
-    projection) of the four fovs placed at those positions, so a nucleus
-    seen twice is a misplaced tile. Ranked by the mean overlap
-    correlation of the four edges. Each set of positions is taken
-    relative to the block's first fov, as only the fovs' relative
-    positions matter here. Same figure as the corner slide of the
-    stitching redesign (sibling PL004 project,
+    projection) and the beads the fovs were stitched on, of the four
+    fovs placed at those positions, so a nucleus or a bead seen twice is
+    a misplaced tile. Ranked by the mean bead overlap correlation of the
+    four edges, which measures how many and how bright the beads in the
+    overlap are as much as how well the tiles agree. Each set of
+    positions is taken relative to the block's first fov, as only the
+    fovs' relative positions matter here. Same figure as the corner
+    slide of the stitching redesign (sibling PL004 project,
     `iteration_07_slides/make_slide_figures.ipynb`)."""
     blocks = _corner_blocks(alignTask)
     if not blocks:
@@ -294,22 +300,28 @@ def plot_corner_zooms(alignTask):
     dataSet = alignTask.dataSet
     micronsPerPixel = dataSet.get_microns_per_pixel()
     frameWidthUm = _frame_width_um(dataSet)
-    imageName, load = _dapi_loader(alignTask)
+    loaders = _corner_loaders(alignTask)
     corrected = alignTask._load_corrected_positions()
+    rows = [(imageName, positionName) for imageName in loaders
+            for positionName in ('nominal', 'corrected')]
 
-    fig, axes = plt.subplots(2, 2, figsize=(9, 9.5), squeeze=False)
+    fig, axes = plt.subplots(len(rows), 2, figsize=(9, 4.6 * len(rows)),
+                             squeeze=False)
     for column, (label, (blockFovs, score)) in enumerate(chosen.items()):
-        images = [load(f) for f in blockFovs]
+        images = {name: [load(f) for f in blockFovs]
+                  for name, load in loaders.items()}
         nominalXY = np.array([dataSet.get_fov_offset(f) for f in blockFovs])
         correctedXY = np.array([corrected[f] for f in blockFovs])
-        correctedXY = correctedXY - correctedXY[0] + nominalXY[0]
+        positions = {'nominal': nominalXY,
+                     'corrected': correctedXY - correctedXY[0] + nominalXY[0]}
         # Centre of the area all four nominal tiles cover.
         centre = (nominalXY.max(0) + nominalXY.min(0) + frameWidthUm) / 2
         window = (*(centre - CORNER_HALF_UM), *(centre + CORNER_HALF_UM))
-        for row, (rowName, xy) in enumerate(
-                (('nominal', nominalXY), ('corrected', correctedXY))):
+        for row, (imageName, positionName) in enumerate(rows):
             ax = axes[row, column]
-            ax.imshow(_render_corner(images, xy, window, micronsPerPixel),
+            xy = positions[positionName]
+            ax.imshow(_render_corner(images[imageName], xy, window,
+                                     micronsPerPixel),
                       extent=(window[0], window[2], window[3], window[1]),
                       interpolation='nearest')
             for x, y in xy:
@@ -321,10 +333,11 @@ def plot_corner_zooms(alignTask):
             ax.set_xticks([])
             ax.set_yticks([])
             if row == 0:
-                ax.set_title('%s corner: fovs %s, overlap correlation %.2f'
+                ax.set_title('%s corner: fovs %s, bead overlap '
+                             'correlation %.2f'
                              % (label, ', '.join(map(str, blockFovs)), score))
             if column == 0:
-                ax.set_ylabel(rowName)
-    fig.suptitle('%s, %i x %i um around the corner of four fovs'
-                 % (imageName, 2 * CORNER_HALF_UM, 2 * CORNER_HALF_UM))
+                ax.set_ylabel('%s, %s' % (imageName, positionName))
+    fig.suptitle('%i x %i um around the corner of four fovs'
+                 % (2 * CORNER_HALF_UM, 2 * CORNER_HALF_UM))
     return fig

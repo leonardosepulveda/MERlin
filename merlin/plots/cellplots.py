@@ -234,12 +234,15 @@ def plot_fov_examples(exportTask):
     return fig
 
 
-def plot_volume_within_fov(exportTask):
-    """Median cell volume against where the cell's centre falls inside
-    its fov, pooled over all fovs, in BINS_PER_FOV x BINS_PER_FOV bins:
-    shows whether cells near the fov edges (vignetting) segment smaller
-    or larger. A cell's position in the fov is its centre minus the
-    fov's position in the global alignment the segmentation used."""
+#: bins per side of the in-fov volume maps, one figure each
+IN_FOV_BINS = (16, 32, 64, 100)
+
+
+def _in_fov_positions(exportTask):
+    """Each cell's (column, row) in its fov, in pixels, its volume and
+    depth, for the cells whose centre falls inside their fov. A cell's
+    position in the fov is its centre minus the fov's position in the
+    global alignment the segmentation used."""
     cells = _cells(exportTask)
     imageTask = _image_task(exportTask.segmentTask)
     if cells.empty or imageTask is None:
@@ -255,19 +258,81 @@ def plot_volume_within_fov(exportTask):
     col = (cells['center_x'].to_numpy() - origin[:, 0]) / micronsPerPixel
     row = (cells['center_y'].to_numpy() - origin[:, 1]) / micronsPerPixel
     inside = (col >= 0) & (col < width) & (row >= 0) & (row < height)
-    result = stats.binned_statistic_2d(
-        row[inside], col[inside], cells['volume'].to_numpy()[inside],
-        statistic='median',
-        bins=[np.linspace(0, height, BINS_PER_FOV + 1),
-              np.linspace(0, width, BINS_PER_FOV + 1)])
+    depth = cells['depth'].to_numpy() if 'depth' in cells \
+        else np.full(len(cells), np.nan)
+    return (col[inside], row[inside], cells['volume'].to_numpy()[inside],
+            depth[inside], width, height)
 
-    fig, ax = plt.subplots(figsize=(7, 6))
+
+def _overlap_px(dataSet) -> float:
+    """Width, in pixels, of the band a fov shares with each neighbour."""
+    from merlin.analysis.globalalign import _nominal_positions_and_overlap
+
+    overlapFraction = _nominal_positions_and_overlap(dataSet, None)[4]
+    return overlapFraction * dataSet.get_image_dimensions()[0]
+
+
+def plot_volume_within_fov(exportTask, nBins: int):
+    """Median cell volume by where the cell's centre falls in its fov,
+    all fovs pooled, in nBins x nBins bins, with the area no neighbour
+    overlaps outlined. Beside it, the median volume against tissue depth
+    along x (below) and along y (right), as side views of the fov."""
+    positions = _in_fov_positions(exportTask)
+    if positions is None:
+        return None
+    col, row, volume, depth, width, height = positions
+    colEdges = np.linspace(0, width, nBins + 1)
+    rowEdges = np.linspace(0, height, nBins + 1)
+    top = stats.binned_statistic_2d(row, col, volume, 'median',
+                                    bins=[rowEdges, colEdges]).statistic
+    hasDepth = np.isfinite(depth).any()
+    if hasDepth:
+        known = np.isfinite(depth)
+        depthEdges = np.arange(np.floor(depth[known].min()),
+                               np.ceil(depth[known].max()) + DEPTH_BIN_UM,
+                               DEPTH_BIN_UM)
+        side = {
+            'x': stats.binned_statistic_2d(
+                depth[known], col[known], volume[known], 'median',
+                bins=[depthEdges, colEdges]).statistic,
+            'y': stats.binned_statistic_2d(
+                row[known], depth[known], volume[known], 'median',
+                bins=[rowEdges, depthEdges]).statistic}
+    # One colour scale for all panels, from the top view's bins.
+    low, high = np.nanpercentile(top, [2, 98])
+    imageArgs = dict(cmap='viridis', vmin=low, vmax=high, aspect='auto',
+                     interpolation='nearest')
+
+    fig = plt.figure(figsize=(9, 9))
+    grid = fig.add_gridspec(2, 2, width_ratios=[4, 1],
+                            height_ratios=[4, 1], wspace=0.05, hspace=0.05)
+    topAx = fig.add_subplot(grid[0, 0])
     # Row 0 at the top, as the camera image.
-    image = ax.imshow(result.statistic, cmap='viridis',
-                      extent=(0, width, height, 0), interpolation='nearest')
-    _style.colorbar(image, ax, 'Median cell volume (um$^3$)')
-    ax.set_xlabel('Column (pixels)')
-    ax.set_ylabel('Row (pixels)')
-    ax.set_title('Median cell volume by position in the fov, all fovs '
-                 'pooled (%i x %i bins)' % (BINS_PER_FOV, BINS_PER_FOV))
+    image = topAx.imshow(top, extent=(0, width, height, 0), **imageArgs)
+    overlap = _overlap_px(exportTask.dataSet)
+    topAx.add_patch(plt.Rectangle(
+        (overlap, overlap), width - 2 * overlap, height - 2 * overlap,
+        fill=False, edgecolor='w', lw=1.5, ls='--',
+        label='not overlapped by a neighbour'))
+    topAx.legend(loc='upper left', fontsize=8, framealpha=0.6)
+    topAx.set_ylabel('Row (pixels)')
+    topAx.set_title('Median cell volume by position in the fov, all fovs '
+                    'pooled (%i x %i bins, %.0f cells per bin)'
+                    % (nBins, nBins, len(volume) / nBins ** 2))
+    if hasDepth:
+        xAx = fig.add_subplot(grid[1, 0], sharex=topAx)
+        xAx.imshow(side['x'], extent=(0, width, depthEdges[-1],
+                                      depthEdges[0]), **imageArgs)
+        xAx.set_xlabel('Column (pixels)')
+        xAx.set_ylabel('Depth (um)')
+        yAx = fig.add_subplot(grid[0, 1], sharey=topAx)
+        yAx.imshow(side['y'], extent=(depthEdges[0], depthEdges[-1],
+                                      height, 0), **imageArgs)
+        yAx.set_xlabel('Depth (um)')
+        yAx.tick_params(labelleft=False)
+        plt.setp(topAx.get_xticklabels(), visible=False)
+        _style.colorbar(image, yAx, 'Median cell volume (um$^3$)')
+    else:
+        topAx.set_xlabel('Column (pixels)')
+        _style.colorbar(image, topAx, 'Median cell volume (um$^3$)')
     return fig

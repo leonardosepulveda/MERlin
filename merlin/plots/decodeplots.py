@@ -11,10 +11,12 @@ def _bar_histogram(binEdges, counts) -> None:
     plt.bar(binEdges[:-1], counts, width=np.diff(binEdges), align='edge')
 
 
-def plot_barcode_abundance(barcodeCounts, codebook):
+def plot_barcode_abundance(barcodeCounts, codebook, earlierCounts=None):
     """Count of each barcode, sorted, coding then blank, and on the right
     a narrow beeswarm of the same counts, one column each for coding and
-    blank barcodes."""
+    blank barcodes. earlierCounts (e.g. the earlier iterations of an
+    optimization, one row each) are drawn behind in grey, each barcode
+    at its place in the sorted order of barcodeCounts."""
     import seaborn
 
     counts = pandas.Series(np.asarray(barcodeCounts, dtype=float))
@@ -22,15 +24,22 @@ def plot_barcode_abundance(barcodeCounts, codebook):
         .sort_values(ascending=False)
     blank = counts[counts.index.isin(codebook.get_blank_indexes())]\
         .sort_values(ascending=False)
-    colors = {'Coding': 'b', 'Blank': 'r'}
+    colors = {'Coding': 'C0', 'Blank': 'C1'}
 
     fig, (rankAx, swarmAx) = plt.subplots(
         1, 2, figsize=(11, 5), sharey=True,
         gridspec_kw={'width_ratios': [4, 1]})
+    order = np.concatenate([coding.index, blank.index])
+    with np.errstate(divide='ignore'):
+        for earlier in ([] if earlierCounts is None else earlierCounts):
+            rankAx.plot(np.arange(len(order)),
+                        np.log10(np.asarray(earlier, dtype=float)[order]),
+                        '.', color='0.5', alpha=0.1, zorder=1)
     rankAx.plot(np.arange(len(coding)), np.log10(coding), '.',
-                color=colors['Coding'], label='Coding')
+                color=colors['Coding'], label='Coding', zorder=2)
     rankAx.plot(np.arange(len(coding), len(coding) + len(blank)),
-                np.log10(blank), '.', color=colors['Blank'], label='Blank')
+                np.log10(blank), '.', color=colors['Blank'], label='Blank',
+                zorder=2)
     rankAx.set_xlabel('Sorted barcode index')
     rankAx.set_ylabel('Count (log10)')
     rankAx.set_title('Barcode abundances')

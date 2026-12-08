@@ -4,6 +4,7 @@ from matplotlib import colors as mcolors
 from matplotlib import pyplot as plt
 
 from merlin.plots import _style
+from merlin.plots import decodeplots
 from merlin.plots._base import AbstractPlot
 
 
@@ -138,4 +139,28 @@ class OptimizationBarcodeCountsPlot(AbstractPlot):
              for i in range(np.shape(history)[1])], legend, log=True)
         heatAx.set_title('Count of each barcode at each iteration')
         lineAx.set_title('Count of each barcode against iteration')
+        return fig
+
+
+class OptimizationBarcodeAbundancePlot(AbstractPlot):
+    """The barcode abundance plot of decoding, for the last iteration,
+    with the earlier iterations behind it in grey."""
+
+    def __init__(self, analysisTask):
+        super().__init__(analysisTask)
+
+    def get_required_tasks(self):
+        return {'optimize_task': 'all'}
+
+    def get_required_metadata(self):
+        return []
+
+    def _generate_plot(self, inputTasks, inputMetadata):
+        optimizeTask = inputTasks['optimize_task']
+        history = np.asarray(optimizeTask.get_barcode_count_history(),
+                             dtype=float)
+        fig = decodeplots.plot_barcode_abundance(
+            history[-1], optimizeTask.get_codebook(), history[:-1])
+        fig.axes[0].set_title('Barcode abundances, last iteration (grey: '
+                              'earlier iterations)')
         return fig

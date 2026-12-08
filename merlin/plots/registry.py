@@ -221,6 +221,11 @@ FIGURES = [
                 'Count of each barcode at each iteration, log scale: as a '
                 'heatmap (left) and as one line per barcode, coding and '
                 'blank (right).',
+            'OptimizationBarcodeAbundancePlot':
+                'Count of each barcode at the last iteration, sorted, '
+                'coding then blank, as in the decode abundance plot; '
+                'behind it in grey, the same barcodes at the earlier '
+                'iterations. Right, the last iteration as a beeswarm.',
         }, figureClass=LastIterationFigure),
 
     *_plot_class_figures(

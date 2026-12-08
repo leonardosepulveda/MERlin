@@ -17,6 +17,7 @@ from merlin.analysis import registrationdiagnostics
 from merlin.analysis import segment
 from merlin.analysis import slurmreport
 from merlin.analysis import warp
+from merlin.plots import cellplots
 from merlin.plots import decodeplots
 from merlin.plots import filterplots
 from merlin.plots import globalalignplots
@@ -269,6 +270,39 @@ FIGURES = [
                 'its middle. The vector version is the svg of the same '
                 'name.',
         }),
+
+    *[Figure(name, 'segmentation', caption, segment.ExportCellMetadata,
+             draw) for name, caption, draw in [
+        ('cell_volume_distribution',
+         'Histogram of cell volume (log-spaced bins), median marked.',
+         cellplots.plot_volume_distribution),
+        ('cell_volume_vs_depth',
+         'Median cell volume in each 1 um bin of tissue depth (each '
+         'cell\'s centre, corrected for the fov z offsets and tilt), with '
+         'the 25th to 75th percentile.',
+         cellplots.plot_volume_vs_depth),
+        ('cells_per_depth',
+         'Number of cells in each 1 um bin of tissue depth.',
+         cellplots.plot_cells_per_depth),
+        ('fov_segmentation_examples',
+         'DAPI at the middle z plane of three fovs, with the cells of that '
+         'plane filled and outlined: the fovs at the 25th, 50th and 75th '
+         'percentile of cells per fov. The image is the one cellpose '
+         'segmented (flat-field corrected and warped).',
+         cellplots.plot_fov_examples),
+        ('cell_volume_map',
+         'Median cell volume over the whole sample, in bins of 1/8 of a '
+         'fov.',
+         cellplots.plot_volume_map),
+        ('cell_count_map',
+         'Number of cells over the whole sample, in bins of 1/8 of a fov.',
+         cellplots.plot_cell_count_map),
+        ('cell_volume_within_fov',
+         'Median cell volume by where the cell centre falls in its fov, '
+         'all fovs pooled, 8 x 8 bins: an effect of vignetting on '
+         'segmentation shows as a gradient towards the edges.',
+         cellplots.plot_volume_within_fov),
+    ]],
 
     Figure('memory_summary', 'resources',
            'Memory used and requested per job, for every task.',

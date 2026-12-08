@@ -609,21 +609,31 @@ class CellPoseSegmentSAM(FeatureSavingAnalysisTask):
         # here we get more z positions
         zPositions = self.dataSet.get_z_positions_segmentation(fov)
 
-        stack = []
-        for zPos in zPositions:
-            rawImage = self.dataSet.get_raw_image(channelIndex, fov, zPos)
-            outputDtype = rawImage.dtype
-            if self.parameters['use_ffc']:
-                # the field is in camera pixels, so correct before the
-                # warp. float32 output: corrected corners can pass the
-                # raw range.
-                rawImage = CreateFfc.apply_ffc(
-                    rawImage, *self._ffc_inputs(channelIndex))
-                outputDtype = np.float32
-            warpedImage = transform.warp(rawImage, transformation, preserve_range=True)
-            stack.append(warpedImage)
+        stack = [self.read_image_plane(fov, channelIndex, zPos,
+                                       transformation)
+                 for zPos in zPositions]
+        return np.array(stack)
 
-        return np.array(stack).astype(outputDtype)
+    def read_image_plane(self, fov: int, channelIndex: int, zPos: float,
+                         transformation=None) -> np.ndarray:
+        """One plane as cellpose sees it (before downsampling): flat-field
+        corrected if use_ffc, then warped onto the reference round."""
+        if transformation is None:
+            transformation = self.dataSet.load_analysis_task(
+                self.parameters['warp_task']).get_transformation(
+                    fov, channelIndex)
+        rawImage = self.dataSet.get_raw_image(channelIndex, fov, zPos)
+        outputDtype = rawImage.dtype
+        if self.parameters['use_ffc']:
+            # the field is in camera pixels, so correct before the
+            # warp. float32 output: corrected corners can pass the
+            # raw range.
+            rawImage = CreateFfc.apply_ffc(
+                rawImage, *self._ffc_inputs(channelIndex))
+            outputDtype = np.float32
+        warpedImage = transform.warp(rawImage, transformation,
+                                     preserve_range=True)
+        return warpedImage.astype(outputDtype)
 
     def _anisotropy_override(self):
         """The anisotropy parameter as a float, or None when it is 'auto'

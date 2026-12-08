@@ -118,15 +118,18 @@ def _spatial_map(exportTask, values, statistic, label, title, cmap):
     grid = result.statistic.T
     if statistic == 'count':
         grid = np.where(grid > 0, grid, np.nan)
+    # A few bins of one or two odd cells must not set the colour scale.
+    low, high = np.nanpercentile(grid, [2, 98])
     fig, ax = plt.subplots(figsize=(9, 8))
-    image = ax.imshow(grid, origin='lower', cmap=cmap,
+    image = ax.imshow(grid, origin='lower', cmap=cmap, vmin=low, vmax=high,
                       extent=(xEdges[0], xEdges[-1], yEdges[0], yEdges[-1]),
                       interpolation='nearest')
     _style.colorbar(image, ax, label)
     ax.set_aspect('equal')
     ax.set_xlabel('x (microns)')
     ax.set_ylabel('y (microns)')
-    ax.set_title('%s, in %.0f x %.0f um bins (1/%i of a fov)'
+    ax.set_title('%s, in %.0f x %.0f um bins (1/%i of a fov); colours '
+                 'span the 2nd to 98th percentile of the bins'
                  % (title, binUm, binUm, BINS_PER_FOV))
     return fig
 

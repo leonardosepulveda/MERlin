@@ -12,7 +12,9 @@ import pandas
 from matplotlib import patches as mpatches
 from matplotlib import pyplot as plt
 from scipy import stats
+from mpl_toolkits.axes_grid1 import axes_size, make_axes_locatable
 from shapely import geometry
+from shapely.ops import unary_union
 
 from merlin.plots import _style
 
@@ -254,17 +256,18 @@ def plot_fov_example(exportTask, percentile: int):
     overlapUm = _overlap_px(dataSet) * micronsPerPixel
     zSpan = zEdges[-1] - zEdges[0]
 
-    # Panel sizes in proportion to microns, so all three views are at
-    # the same scale (topAx is shared in x and y, so set_aspect can't).
+    # The side views hang off the top view, sized in microns, so all
+    # three are at the same scale and their edges line up.
     sizeXY = x1 - x0
     fig = plt.figure(figsize=(10, 10 * (y1 - y0 + zSpan) / (sizeXY + zSpan)
                               + 1))
-    grid = fig.add_gridspec(2, 2, width_ratios=[sizeXY, zSpan],
-                            height_ratios=[y1 - y0, zSpan],
-                            wspace=0.04, hspace=0.04)
-    topAx = fig.add_subplot(grid[0, 0])
-    xzAx = fig.add_subplot(grid[1, 0], sharex=topAx)
-    zyAx = fig.add_subplot(grid[0, 1], sharey=topAx)
+    topAx = fig.add_subplot(1, 1, 1)
+    topAx.set_aspect('equal')
+    divider = make_axes_locatable(topAx)
+    xzAx = divider.append_axes('bottom', size=axes_size.Scaled(zSpan),
+                               pad=0.1, sharex=topAx)
+    zyAx = divider.append_axes('right', size=axes_size.Scaled(zSpan),
+                               pad=0.1, sharey=topAx)
 
     # Top view. Row 0 at the top: pixel rows grow with y.
     topAx.imshow(stack[zIndex], extent=(x0, x1, y1, y0),
@@ -282,19 +285,27 @@ def plot_fov_example(exportTask, percentile: int):
                     stack[:, :, width // 2].T, shading='flat', **grayArgs)
     rowLine = geometry.LineString([(x0, yMid), (x1, yMid)])
     columnLine = geometry.LineString([(xMid, y0), (xMid, y1)])
+    # Each cell as one outline in each side view: the union of its
+    # stretches along the cut line, one per plane, each plane's height.
+    sideCells = {'xz': {}, 'zy': {}}
     for z, plane in enumerate(planes):
         for featureId, polygons in plane:
-            color = _feature_color(featureId)
             for (a, _), (b, _) in _cut_segments(polygons, rowLine):
-                xzAx.add_patch(mpatches.Rectangle(
-                    (min(a, b), zEdges[z]), abs(b - a),
-                    zEdges[z + 1] - zEdges[z], facecolor=(*color, 0.35),
-                    edgecolor=color, lw=0.4))
+                sideCells['xz'].setdefault(featureId, []).append(
+                    geometry.box(min(a, b), zEdges[z], max(a, b),
+                                 zEdges[z + 1]))
             for (_, a), (_, b) in _cut_segments(polygons, columnLine):
-                zyAx.add_patch(mpatches.Rectangle(
-                    (zEdges[z], min(a, b)), zEdges[z + 1] - zEdges[z],
-                    abs(b - a), facecolor=(*color, 0.35), edgecolor=color,
-                    lw=0.4))
+                sideCells['zy'].setdefault(featureId, []).append(
+                    geometry.box(zEdges[z], min(a, b), zEdges[z + 1],
+                                 max(a, b)))
+    for ax, view in ((xzAx, 'xz'), (zyAx, 'zy')):
+        for featureId, boxes in sideCells[view].items():
+            color = _feature_color(featureId)
+            shape = unary_union(boxes)
+            for polygon in getattr(shape, 'geoms', [shape]):
+                px, py = polygon.exterior.xy
+                ax.fill(px, py, color=color, alpha=0.2, lw=0)
+                ax.plot(px, py, color=color, lw=0.6)
 
     # Where the side views cut, and the plane the top view shows.
     lineArgs = dict(color='w', lw=0.8, alpha=0.8)

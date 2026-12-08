@@ -24,7 +24,6 @@ from merlin.plots import globalalignplots
 from merlin.plots import optimizationplots
 from merlin.plots import registrationplots
 from merlin.plots import resourceplots
-from merlin.plots import segmentationplots
 from merlin.plots import warpplots
 
 #: figure groups, in the order of the pipeline
@@ -181,17 +180,20 @@ FIGURES = [
            'nominal and corrected.',
            globalalign.LeastSquaresGlobalAlignment,
            globalalignplots.plot_grid_overlay),
-    Figure('corner_zooms', 'stitching',
-           '40 x 40 um around the shared corner of four fovs, for the '
-           'corner with the '
-           'highest and the lowest mean bead overlap correlation. Rows: '
-           'DAPI (max projection) and the beads the fovs were stitched on, '
-           'each placed at the nominal and at the corrected positions. '
-           'Fovs in magenta and green; where they agree they add to white. '
-           'Dashed: fov borders. The bead correlation also reflects how '
-           'many and how bright the beads are, not only the alignment.',
-           globalalign.LeastSquaresGlobalAlignment,
-           globalalignplots.plot_corner_zooms),
+    *[Figure('corner_zoom_%s' % which, 'stitching',
+             '40 x 40 um around the shared corner of four fovs, for the '
+             'corner with the %s mean bead overlap correlation. Rows: DAPI '
+             '(max projection) and the beads the fovs were stitched on, '
+             'each placed at the nominal and at the corrected positions. '
+             'Fovs in magenta and green; where they agree they add to '
+             'white. Dashed: fov borders. The bead correlation also '
+             'reflects how many and how bright the beads are, not only '
+             'the alignment.' % word,
+             globalalign.LeastSquaresGlobalAlignment,
+             lambda task, which=which: globalalignplots.plot_corner_zoom(
+                 task, which))
+      for which, word in (('best', 'highest'), ('median', 'median'),
+                          ('worst', 'lowest'))],
     Figure('overlap_correlation_grid', 'stitching',
            'Corrected fov grid, each neighbour edge coloured by the '
            'correlation of the bead images in the overlap, at the '
@@ -267,15 +269,6 @@ FIGURES = [
                 'the accepted bins.',
         }),
 
-    *_plot_class_figures(
-        segmentationplots, 'segment_task', 'segmentation',
-        segment.FeatureSavingAnalysisTask, {
-            'SegmentationBoundaryPlot':
-                'Cell boundaries of the whole sample, and of one fov in '
-                'its middle. The vector version is the svg of the same '
-                'name.',
-        }),
-
     *[Figure(name, 'segmentation', caption, segment.ExportCellMetadata,
              draw) for name, caption, draw in [
         ('cell_volume_distribution',
@@ -289,12 +282,16 @@ FIGURES = [
         ('cells_per_depth',
          'Number of cells in each 1 um bin of tissue depth.',
          cellplots.plot_cells_per_depth),
-        ('fov_segmentation_examples',
-         'DAPI at the middle z plane of three fovs, with the cells of that '
-         'plane filled and outlined: the fovs at the 25th, 50th and 75th '
-         'percentile of cells per fov. The image is the one cellpose '
-         'segmented (flat-field corrected and warped).',
-         cellplots.plot_fov_examples),
+        *[('fov_example_p%i' % p,
+           'DAPI of the fov at the %ith percentile of cells per fov, at '
+           'the z plane with the most cells, with the cells of that plane '
+           'filled and outlined; below and right, the z stack cut along '
+           'the middle row and the middle column (marked), with the cells '
+           'that cross it. Dotted: the area no neighbour overlaps. The '
+           'image is the one cellpose segmented (flat-field corrected and '
+           'warped).' % p,
+           lambda task, p=p: cellplots.plot_fov_example(task, p))
+          for p in cellplots.EXAMPLE_PERCENTILES],
         ('cell_volume_map',
          'Median cell volume over the whole sample, in bins of 1/8 of a '
          'fov.',

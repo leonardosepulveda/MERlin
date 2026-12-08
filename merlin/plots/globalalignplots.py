@@ -279,47 +279,47 @@ def _render_corner(images, cornerXY, window, micronsPerPixel):
     return np.clip(np.dstack([magenta, green, magenta]), 0, 1)
 
 
-def plot_corner_zooms(alignTask):
-    """The best and the worst corner of the grid, where four fovs
-    overlap, at nominal and at corrected positions: DAPI (max
-    projection) and the beads the fovs were stitched on, of the four
-    fovs placed at those positions, so a nucleus or a bead seen twice is
-    a misplaced tile. Ranked by the mean bead overlap correlation of the
-    four edges, which measures how many and how bright the beads in the
-    overlap are as much as how well the tiles agree. Each set of
-    positions is taken relative to the block's first fov, as only the
-    fovs' relative positions matter here. Same figure as the corner
-    slide of the stitching redesign (sibling PL004 project,
-    `iteration_07_slides/make_slide_figures.ipynb`)."""
+def plot_corner_zoom(alignTask, which: str):
+    """The best, median or worst corner of the grid (which = 'best',
+    'median' or 'worst'), where four fovs overlap, at nominal and at corrected positions:
+    DAPI (max projection) and the beads the fovs were stitched on, of the
+    four fovs placed at those positions, so a nucleus or a bead seen
+    twice is a misplaced tile. Ranked by the mean bead overlap
+    correlation of the four edges, which measures how many and how
+    bright the beads in the overlap are as much as how well the tiles
+    agree. Each set of positions is taken relative to the block's first
+    fov, as only the fovs' relative positions matter here. Same figure
+    as the corner slide of the stitching redesign (sibling PL004
+    project, `iteration_07_slides/make_slide_figures.ipynb`)."""
     blocks = _corner_blocks(alignTask)
     if not blocks:
         return None
     blocks.sort(key=lambda block: block[1])
-    chosen = {'best': blocks[-1], 'worst': blocks[0]}
+    # A high score can come from one bright clump seen in both images,
+    # so the median corner shows a typical one.
+    blockFovs, score = blocks[{'best': -1, 'median': len(blocks) // 2,
+                               'worst': 0}[which]]
 
     dataSet = alignTask.dataSet
     micronsPerPixel = dataSet.get_microns_per_pixel()
     frameWidthUm = _frame_width_um(dataSet)
     loaders = _corner_loaders(alignTask)
     corrected = alignTask._load_corrected_positions()
-    rows = [(imageName, positionName) for imageName in loaders
-            for positionName in ('nominal', 'corrected')]
+    images = {name: [load(f) for f in blockFovs]
+              for name, load in loaders.items()}
+    nominalXY = np.array([dataSet.get_fov_offset(f) for f in blockFovs])
+    correctedXY = np.array([corrected[f] for f in blockFovs])
+    positions = {'nominal': nominalXY,
+                 'corrected': correctedXY - correctedXY[0] + nominalXY[0]}
+    # Centre of the area all four nominal tiles cover.
+    centre = (nominalXY.max(0) + nominalXY.min(0) + frameWidthUm) / 2
+    window = (*(centre - CORNER_HALF_UM), *(centre + CORNER_HALF_UM))
 
-    fig, axes = plt.subplots(len(rows), 2, figsize=(9, 4.6 * len(rows)),
-                             squeeze=False)
-    for column, (label, (blockFovs, score)) in enumerate(chosen.items()):
-        images = {name: [load(f) for f in blockFovs]
-                  for name, load in loaders.items()}
-        nominalXY = np.array([dataSet.get_fov_offset(f) for f in blockFovs])
-        correctedXY = np.array([corrected[f] for f in blockFovs])
-        positions = {'nominal': nominalXY,
-                     'corrected': correctedXY - correctedXY[0] + nominalXY[0]}
-        # Centre of the area all four nominal tiles cover.
-        centre = (nominalXY.max(0) + nominalXY.min(0) + frameWidthUm) / 2
-        window = (*(centre - CORNER_HALF_UM), *(centre + CORNER_HALF_UM))
-        for row, (imageName, positionName) in enumerate(rows):
+    fig, axes = plt.subplots(len(images), 2,
+                             figsize=(9, 4.6 * len(images)), squeeze=False)
+    for row, imageName in enumerate(images):
+        for column, (positionName, xy) in enumerate(positions.items()):
             ax = axes[row, column]
-            xy = positions[positionName]
             ax.imshow(_render_corner(images[imageName], xy, window,
                                      micronsPerPixel),
                       extent=(window[0], window[2], window[3], window[1]),
@@ -333,9 +333,10 @@ def plot_corner_zooms(alignTask):
             ax.set_xticks([])
             ax.set_yticks([])
             if row == 0:
-                ax.set_title('%s corner: fovs %s, bead overlap '
-                             'correlation %.2f'
-                             % (label, ', '.join(map(str, blockFovs)), score))
+                ax.set_title('%s positions' % positionName)
             if column == 0:
-                ax.set_ylabel('%s, %s' % (imageName, positionName))
+                ax.set_ylabel(imageName)
+    fig.suptitle('%s corner: fovs %s, bead overlap correlation %.2f'
+                 % (which.capitalize(), ', '.join(map(str, blockFovs)),
+                    score))
     return fig

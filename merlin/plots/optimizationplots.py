@@ -19,22 +19,24 @@ def _bit_colors(optimizeTask):
     return channels, {c: 'C%i' % i for i, c in enumerate(sorted(set(channels)))}
 
 
-def _history_figure(history, xLabel, valueLabel, lineColors, legend,
+def _history_figure(history, itemLabel, valueLabel, lineColors, legend,
                     log: bool):
-    """Heatmap of history (iteration x item) on the left, the same values
-    as one line per item against iteration on the right."""
+    """Heatmap of history (iteration x item; iteration on x) on the left,
+    the same values as one line per item against iteration on the
+    right. itemLabel names the items (y axis of the heatmap)."""
     fig, (heatAx, lineAx) = plt.subplots(1, 2, figsize=(11, 5))
     history = np.asarray(history, dtype=float)
     norm = None
     if log:
         positive = history[history > 0]
         norm = mcolors.LogNorm(vmin=positive.min(), vmax=positive.max())
-    image = heatAx.imshow(history, aspect='auto', interpolation='nearest',
-                          cmap='rocket', norm=norm)
+    # Iteration on x, as in the line plot.
+    image = heatAx.imshow(history.T, aspect='auto', interpolation='nearest',
+                          cmap='rocket', norm=norm, origin='lower')
     _style.colorbar(image, heatAx, valueLabel)
-    heatAx.set_xlabel(xLabel)
-    heatAx.set_ylabel('Iteration number')
-    heatAx.set_yticks(range(len(history)))
+    heatAx.set_xlabel('Iteration number')
+    heatAx.set_ylabel(itemLabel)
+    heatAx.set_xticks(range(len(history)))
     iterations = np.arange(len(history))
     for item, color in enumerate(lineColors):
         # Blank barcodes (red) on top of the many coding ones.

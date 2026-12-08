@@ -57,7 +57,8 @@ def _summary_boxes(reportDict, seriesList):
     """Side-by-side horizontal box plots, one group per task, the first
     task at the top. seriesList holds (function from a task's table to
     its values, colour, label)."""
-    fig, ax = plt.subplots(figsize=(8, 0.45 * len(reportDict) + 2))
+    fig, ax = plt.subplots(
+        figsize=(12, (0.45 * len(reportDict) + 2) * 2 / 3))
     rows = np.arange(len(reportDict))[::-1]
     offsets = np.linspace(0.25, -0.25, len(seriesList))
     handles = []

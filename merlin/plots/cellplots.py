@@ -5,10 +5,14 @@ function returns a matplotlib figure (or None if there is nothing to
 draw); merlin.plots.registry lists them and MakeFigures saves them.
 """
 
+import zlib
+
 import numpy as np
 import pandas
+from matplotlib import patches as mpatches
 from matplotlib import pyplot as plt
 from scipy import stats
+from shapely import geometry
 
 from merlin.plots import _style
 
@@ -148,14 +152,18 @@ def plot_cell_count_map(exportTask):
                         'magma')
 
 
+#: percentiles of cells per fov of the example fovs, one figure each
+EXAMPLE_PERCENTILES = (25, 50, 75)
+
+
 def _example_fovs(cells: pandas.DataFrame) -> dict:
-    """The fovs whose number of cells is the 25th, 50th and 75th
-    percentile of the fovs that have cells."""
+    """The fovs whose number of cells is at each of EXAMPLE_PERCENTILES
+    of the fovs that have cells."""
     counts = cells['fov'].value_counts().sort_values(kind='stable')
     if counts.empty:
         return {}
     chosen = {}
-    for percentile in (25, 50, 75):
+    for percentile in EXAMPLE_PERCENTILES:
         index = int(round(percentile / 100 * (len(counts) - 1)))
         chosen[percentile] = (int(counts.index[index]),
                               int(counts.iloc[index]))
@@ -174,17 +182,39 @@ def _image_task(segmentTask):
     return task
 
 
-def plot_fov_examples(exportTask):
-    """DAPI of three fovs, at the middle z plane, with the cells of that
-    plane filled and outlined: the fovs with the 25th, 50th and 75th
-    percentile of the number of cells per fov. The image is the one
+def _feature_color(featureId) -> tuple:
+    """A colour for a cell, the same in every panel and every run."""
+    rng = np.random.default_rng(zlib.crc32(str(featureId).encode()))
+    return tuple(rng.uniform(0.2, 1, 3))
+
+
+def _cut_segments(polygons, line) -> list:
+    """The (start, end) stretches, along the line, where it crosses the
+    polygons."""
+    segments = []
+    for polygon in polygons:
+        cut = polygon.intersection(line)
+        for part in getattr(cut, 'geoms', [cut]):
+            if isinstance(part, geometry.LineString) and not part.is_empty:
+                segments.append((part.coords[0], part.coords[-1]))
+    return segments
+
+
+def plot_fov_example(exportTask, percentile: int):
+    """DAPI of the fov at the given percentile of cells per fov, at the
+    z plane with the most cells, with the cells of that plane filled and
+    outlined. Below it, the z stack cut along the middle row (x-z), and
+    right of it, along the middle column (z-y), with the stretch of each
+    cell that crosses that line drawn in every plane, in the cell's
+    colour. Dotted: the area no neighbour overlaps. The image is the one
     cellpose segmented (flat-field corrected and warped)."""
     cells = _cells(exportTask)
     examples = _example_fovs(cells)
     segmentTask = exportTask.segmentTask
     imageTask = _image_task(segmentTask)
-    if not examples or imageTask is None:
+    if percentile not in examples or imageTask is None:
         return None
+    fov, count = examples[percentile]
     dataSet = exportTask.dataSet
     channel = dataSet.get_data_organization().get_data_channel_index(
         imageTask.parameters['channel_1_name'])
@@ -192,50 +222,115 @@ def plot_fov_examples(exportTask):
         imageTask.parameters['global_align_task'])
     featureDB = segmentTask.get_feature_database()
     micronsPerPixel = dataSet.get_microns_per_pixel()
-    rng = np.random.default_rng(0)
 
-    fig, axes = plt.subplots(1, len(examples),
-                             figsize=(6 * len(examples), 6.5))
-    for ax, (percentile, (fov, count)) in zip(np.atleast_1d(axes),
-                                              examples.items()):
-        # The feature z indexes are the fov's z positions the
-        # segmentation channel also has (CellPoseSegmentSAM).
-        zPositions = np.array(dataSet.get_z_positions(fov))
-        zSegment = np.array(dataSet.get_z_positions_segmentation(fov))
-        retained = zSegment[np.isin(zSegment, zPositions)]
-        zIndex = len(retained) // 2
-        image = imageTask.read_image_plane(fov, channel, retained[zIndex])
-        low, high = np.percentile(image, [1, 99.8])
-        x0, y0 = alignTask.fov_coordinates_to_global(fov, (0, 0))
-        height, width = image.shape
-        x1, y1 = x0 + width * micronsPerPixel, y0 + height * micronsPerPixel
-        # Row 0 at the top: pixel rows grow with y.
-        ax.imshow(image, cmap='gray', vmin=low, vmax=high,
-                  extent=(x0, x1, y1, y0), interpolation='nearest')
-        nCells = 0
-        for polygons in featureDB.read_feature_boundaries_at_z(zIndex, fov):
-            polygons = [p for p in polygons if not p.is_empty]
-            if not polygons:
-                continue
-            nCells += 1
-            color = rng.uniform(0.2, 1, 3)
-            for polygon in polygons:
-                px, py = polygon.exterior.xy
-                ax.fill(px, py, color=color, alpha=0.2, lw=0)
-                ax.plot(px, py, color=color, lw=0.6)
-        ax.set_xlim(x0, x1)
-        ax.set_ylim(y1, y0)
-        ax.set_aspect('equal')
-        ax.set_xticks([])
-        ax.set_yticks([])
-        ax.set_title('fov %i, %ith percentile (%i cells); z %.1f um, %i '
-                     'cells in this plane'
-                     % (fov, percentile, count, retained[zIndex], nCells))
+    # The feature z indexes are the fov's z positions the segmentation
+    # channel also has (CellPoseSegmentSAM).
+    zPositions = np.array(dataSet.get_z_positions(fov))
+    zSegment = np.array(dataSet.get_z_positions_segmentation(fov))
+    keep = np.isin(zSegment, zPositions)
+    retained = zSegment[keep]
+    stack = imageTask._read_image_stack(fov, channel)[keep]
+    planes = [featureDB.read_feature_ids_and_boundaries_at_z(z, fov)
+              for z in range(len(retained))]
+    planes = [[(i, [p for p in polygons if not p.is_empty])
+               for i, polygons in zip(*plane)] for plane in planes]
+    planes = [[(i, polygons) for i, polygons in plane if polygons]
+              for plane in planes]
+    zIndex = int(np.argmax([len(plane) for plane in planes]))
+
+    nZ, height, width = stack.shape
+    x0, y0 = alignTask.fov_coordinates_to_global(fov, (0, 0))
+    x1, y1 = x0 + width * micronsPerPixel, y0 + height * micronsPerPixel
+    xMid, yMid = (x0 + x1) / 2, (y0 + y1) / 2
+    # Plane edges halfway between z positions, so uneven steps show.
+    zEdges = np.concatenate([
+        [retained[0] - (retained[1] - retained[0]) / 2 if nZ > 1
+         else retained[0] - 0.5],
+        (retained[1:] + retained[:-1]) / 2,
+        [retained[-1] + (retained[-1] - retained[-2]) / 2 if nZ > 1
+         else retained[-1] + 0.5]])
+    low, high = np.percentile(stack, [1, 99.8])
+    grayArgs = dict(cmap='gray', vmin=low, vmax=high)
+    overlapUm = _overlap_px(dataSet) * micronsPerPixel
+    zSpan = zEdges[-1] - zEdges[0]
+
+    # Panel sizes in proportion to microns, so all three views are at
+    # the same scale (topAx is shared in x and y, so set_aspect can't).
+    sizeXY = x1 - x0
+    fig = plt.figure(figsize=(10, 10 * (y1 - y0 + zSpan) / (sizeXY + zSpan)
+                              + 1))
+    grid = fig.add_gridspec(2, 2, width_ratios=[sizeXY, zSpan],
+                            height_ratios=[y1 - y0, zSpan],
+                            wspace=0.04, hspace=0.04)
+    topAx = fig.add_subplot(grid[0, 0])
+    xzAx = fig.add_subplot(grid[1, 0], sharex=topAx)
+    zyAx = fig.add_subplot(grid[0, 1], sharey=topAx)
+
+    # Top view. Row 0 at the top: pixel rows grow with y.
+    topAx.imshow(stack[zIndex], extent=(x0, x1, y1, y0),
+                 interpolation='nearest', **grayArgs)
+    for featureId, polygons in planes[zIndex]:
+        color = _feature_color(featureId)
+        for polygon in polygons:
+            px, py = polygon.exterior.xy
+            topAx.fill(px, py, color=color, alpha=0.2, lw=0)
+            topAx.plot(px, py, color=color, lw=0.6)
+    # Side views, z growing down (x-z) and right (z-y).
+    xzAx.pcolormesh(np.linspace(x0, x1, width + 1), zEdges,
+                    stack[:, height // 2, :], shading='flat', **grayArgs)
+    zyAx.pcolormesh(zEdges, np.linspace(y0, y1, height + 1),
+                    stack[:, :, width // 2].T, shading='flat', **grayArgs)
+    rowLine = geometry.LineString([(x0, yMid), (x1, yMid)])
+    columnLine = geometry.LineString([(xMid, y0), (xMid, y1)])
+    for z, plane in enumerate(planes):
+        for featureId, polygons in plane:
+            color = _feature_color(featureId)
+            for (a, _), (b, _) in _cut_segments(polygons, rowLine):
+                xzAx.add_patch(mpatches.Rectangle(
+                    (min(a, b), zEdges[z]), abs(b - a),
+                    zEdges[z + 1] - zEdges[z], facecolor=(*color, 0.35),
+                    edgecolor=color, lw=0.4))
+            for (_, a), (_, b) in _cut_segments(polygons, columnLine):
+                zyAx.add_patch(mpatches.Rectangle(
+                    (zEdges[z], min(a, b)), zEdges[z + 1] - zEdges[z],
+                    abs(b - a), facecolor=(*color, 0.35), edgecolor=color,
+                    lw=0.4))
+
+    # Where the side views cut, and the plane the top view shows.
+    lineArgs = dict(color='w', lw=0.8, alpha=0.8)
+    topAx.axhline(yMid, **lineArgs)
+    topAx.axvline(xMid, **lineArgs)
+    xzAx.axhline(retained[zIndex], **lineArgs)
+    zyAx.axvline(retained[zIndex], **lineArgs)
+    # The area no neighbour overlaps, in all three views.
+    dotted = dict(color='w', lw=1.5, ls=':')
+    topAx.add_patch(mpatches.Rectangle(
+        (x0 + overlapUm, y0 + overlapUm), sizeXY - 2 * overlapUm,
+        y1 - y0 - 2 * overlapUm, fill=False, **dotted))
+    for x in (x0 + overlapUm, x1 - overlapUm):
+        xzAx.axvline(x, **dotted)
+    for y in (y0 + overlapUm, y1 - overlapUm):
+        zyAx.axhline(y, **dotted)
+
+    topAx.set_xlim(x0, x1)
+    topAx.set_ylim(y1, y0)
+    xzAx.set_ylim(zEdges[-1], zEdges[0])
+    zyAx.set_xlim(zEdges[0], zEdges[-1])
+    topAx.tick_params(labelbottom=False, labelleft=False, left=False,
+                      bottom=False)
+    zyAx.tick_params(labelleft=False, left=False)
+    xzAx.tick_params(left=True, labelbottom=False, bottom=False)
+    xzAx.set_ylabel('z (um)')
+    zyAx.set_xlabel('z (um)')
+    topAx.set_title('Fov %i, %ith percentile of cells per fov (%i cells); '
+                    'z %.1f um, %i cells in this plane'
+                    % (fov, percentile, count, retained[zIndex],
+                       len(planes[zIndex])))
     return fig
 
 
 #: bins per side of the in-fov volume maps, one figure each
-IN_FOV_BINS = (16, 32, 64, 100)
+IN_FOV_BINS = (32, 64, 100)
 
 
 def _in_fov_positions(exportTask):

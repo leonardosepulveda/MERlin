@@ -187,16 +187,16 @@ FIGURES = [
         'intensity_map_%s', 'acquisition',
         'Median intensity of each fov at the middle plane of the z stack, '
         '%s, one panel per round, on one colour scale (1st to 99th '
-        'percentile of all its fovs). Bottom right: its distribution over '
-        'the fovs, per round.',
+        'percentile of all its fovs), at most 5 panels per row.',
         acquisitionqc.AcquisitionQC, acquisitionplots.plot_intensity_map,
         acquisitionplots.map_colours),
     PerColourFigure(
         'intensity_by_round_%s', 'acquisition',
-        'Median intensity per fov of the %s frames, one violin per round '
-        '(line: median over the fovs): for data frames at the middle plane '
-        'of the z stack, for bead and blank frames the median over the '
-        'image\'s frames. Frame colours come from the frame tables of the '
+        'Median intensity per fov of the %s frames (for blank frames the '
+        'mean, as their median is the camera offset in every frame), one '
+        'violin per round (line: median over the fovs): for data frames at '
+        'the middle plane of the z stack, for bead and blank frames the '
+        'median over the image\'s frames. Frame colours come from the frame tables of the '
         'shutter files; blank frames have no illumination; unknown: '
         'frames of an image with no frame table that the data '
         'organization does not list.',

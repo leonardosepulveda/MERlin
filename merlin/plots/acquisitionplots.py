@@ -234,11 +234,20 @@ def _colour_order(colours) -> list:
         float(c) if c not in ('blank', 'unknown') else 0))
 
 
+def _statistic(colour):
+    """The frame statistic shown for a colour, and its name: the median
+    pixel intensity, but the mean for blank frames, whose median is the
+    camera offset in every frame."""
+    return ('mean', 'mean intensity') if colour == 'blank' \
+        else ('p50', 'median intensity')
+
+
 def _fov_values(qcTask, colour) -> pd.DataFrame:
     """One value per (image label, fov) for the frames of this colour: the
-    median pixel intensity of the frame (its p50), at the middle plane of
-    the z stack for frames that hold data at a z, else the median over
-    all of the image's frames of this colour (bead and blank frames).
+    frame statistic of _statistic (its median, or mean), at the middle
+    plane of the z stack for frames that hold data at a z, else the
+    median over all of the image's frames of this colour (bead and blank
+    frames).
     Columns label, fov, value, x, y, channel, z."""
     frames = _load(qcTask)
     parts = []
@@ -251,7 +260,8 @@ def _fov_values(qcTask, colour) -> pd.DataFrame:
             z = planes[len(planes) // 2]
             sub = withZ[withZ['z'] == z]
         perFov = sub.groupby('fov').agg(
-            value=('p50', 'median'), x=('x', 'first'), y=('y', 'first'))
+            value=(_statistic(colour)[0], 'median'), x=('x', 'first'),
+            y=('y', 'first'))
         channels = [c for c in dict.fromkeys(sub['channel']) if c]
         parts.append(perFov.reset_index().assign(
             label=label, channel='/'.join(channels), z=z))
@@ -289,7 +299,7 @@ def _violins(ax, values, labels, colour):
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels, rotation=90 if len(labels) > 15 else 0)
     ax.set_xlabel('round')
-    ax.set_ylabel('median intensity per fov')
+    ax.set_ylabel('%s per fov' % _statistic(colour)[1])
 
 
 def _scale_bar(ax, widthUm):
@@ -302,17 +312,21 @@ def _scale_bar(ax, widthUm):
         frameon=False, label_top=True, size_vertical=length / 40))
 
 
+#: most panels in a row of an intensity map
+MAP_COLUMNS = 5
+
+
 def plot_intensity_map(qcTask, colour):
     """Median intensity of each fov over the sample at the middle plane,
-    one panel per round of this colour, on one colour scale; in the free
-    panel, its distribution over the fovs per round."""
+    one panel per round of this colour, on one colour scale, at most
+    MAP_COLUMNS panels per row."""
     values = _fov_values(qcTask, colour)
     if values.empty:
         return None
     labels = [l for l in _label_order(_load(qcTask))
               if l in set(values['label'])]
-    nCols = min(7, len(labels) + 1)
-    nRows = int(np.ceil((len(labels) + 1) / nCols))
+    nCols = min(MAP_COLUMNS, len(labels))
+    nRows = int(np.ceil(len(labels) / nCols))
     fig, axes = plt.subplots(nRows, nCols, figsize=(3 * nCols, 3.4 * nRows),
                              squeeze=False,
                              gridspec_kw={'hspace': 0.05, 'wspace': 0.05})
@@ -328,11 +342,7 @@ def plot_intensity_map(qcTask, colour):
                 transform=ax.transAxes, ha='left', va='top', fontsize=11,
                 bbox=dict(facecolor='white', alpha=0.8, lw=0, pad=1))
     _scale_bar(axes[0], np.ptp(axes[0].get_xlim()))
-    _violins(axes[len(labels)], values, labels, colour)
-    axes[len(labels)].set_box_aspect(1)
-    axes[len(labels)].yaxis.set_label_position('right')
-    axes[len(labels)].yaxis.tick_right()
-    for ax in axes[len(labels) + 1:]:
+    for ax in axes[len(labels):]:
         ax.set_visible(False)
     fig.colorbar(tiles, ax=list(axes[:len(labels)]), location='bottom',
                  shrink=0.35, aspect=30, pad=0.03,
@@ -340,13 +350,13 @@ def plot_intensity_map(qcTask, colour):
     z = values['z'].dropna()
     fig.suptitle('%s%s: median intensity of each fov, one panel per round'
                  % (_colour_name(colour),
-                    ', z = %g um' % z.iloc[0] if len(z) else ''), y=0.95)
+                    ', z = %g um' % z.iloc[0] if len(z) else ''))
     return fig
 
 
 def plot_intensity_by_round(qcTask, colour):
-    """Distribution over the fovs of the median intensity of the frames
-    of this colour, one violin per round."""
+    """Distribution over the fovs of the median (blank frames: mean)
+    intensity of the frames of this colour, one violin per round."""
     values = _fov_values(qcTask, colour)
     if values.empty:
         return None

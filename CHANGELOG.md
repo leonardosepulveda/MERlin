@@ -396,6 +396,9 @@ major version).
     the svg is saved next to it in the figures folder.
   - The two whole-sample barcode density maps, which only
     PlotPerformance drew, are drawn again.
+  - New `acquisition` group: the stage-z the focus lock held at the
+    start of each fov, per round, read from the raw `.off` files (by
+    fov, as violins, and as maps of each round minus the first).
 
 ### Removed
 - `PlotPerformance` and `PlotEngine`; `MakeFigures` draws their plots.

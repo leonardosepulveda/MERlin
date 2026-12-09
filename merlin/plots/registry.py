@@ -17,6 +17,7 @@ from merlin.analysis import registrationdiagnostics
 from merlin.analysis import segment
 from merlin.analysis import slurmreport
 from merlin.analysis import warp
+from merlin.plots import acquisitionplots
 from merlin.plots import cellplots
 from merlin.plots import decodeplots
 from merlin.plots import filterplots
@@ -27,7 +28,7 @@ from merlin.plots import resourceplots
 from merlin.plots import warpplots
 
 #: figure groups, in the order of the pipeline
-GROUPS = ['registration', 'stitching', 'optimize', 'decode', 'filter',
+GROUPS = ['acquisition', 'registration', 'stitching', 'optimize', 'decode', 'filter',
           'segmentation', 'resources']
 
 
@@ -148,6 +149,27 @@ def _plot_class_figures(plotModule, role, group, taskClass, captions,
 
 
 FIGURES = [
+    # Drawn from the raw data, not the warp's results; listed under the
+    # warp task, the one task that reads every round of every fov.
+    *[Figure(name, 'acquisition', caption, warp.FiducialCorrelationWarp,
+             draw) for name, caption, draw in [
+        ('stage_z_by_fov',
+         'Stage-z the focus lock held at the first frame of each fov '
+         '(from the .off file of its bead movie), one line per round. '
+         'Lines that separate show drift between rounds.',
+         acquisitionplots.plot_stage_z_by_fov),
+        ('stage_z_violin',
+         'Distribution of the same stage-z over all fovs, one violin '
+         'per round.',
+         acquisitionplots.plot_stage_z_violin),
+        ('stage_z_map',
+         'The same stage-z over the sample, one square per fov: the '
+         'first round as it is (a tilt of the sample shows as a '
+         'gradient), then every other round minus the first (a change '
+         'of focus between rounds shows as colour).',
+         acquisitionplots.plot_stage_z_map),
+    ]],
+
     Figure('drift_qc', 'registration',
            'Bead shift of each hybridization round against the reference '
            'round: shift vectors, histogram of shift distance, and shift '

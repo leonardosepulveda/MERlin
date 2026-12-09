@@ -1,3 +1,6 @@
+import os
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -28,6 +31,25 @@ def frame_statistics(frame: np.ndarray):
     return statistics, counts.astype(np.uint32)
 
 
+def shutter_stem(halXml: str):
+    """The stem of the shutter file a HAL movie .xml names (<shutters>,
+    e.g. 'bits-blkf11_488f2_560f101_650f101' for
+    shutter-bits-blkf11_488f2_560f101_650f101.xml), or None."""
+    match = re.search(r'<shutters[^>]*>([^<]+)</shutters>', halXml)
+    if not match:
+        return None
+    name = re.split(r'[\\/]', match.group(1).strip())[-1]
+    stem = os.path.splitext(name)[0]
+    return stem[len('shutter-'):] if stem.startswith('shutter-') else stem
+
+
+def frame_table_colors(frameTable: pd.DataFrame) -> pd.Series:
+    """The colour of each frame of a frame table (index: frame), as text
+    ('650'); 'blank' where the table gives none (no illumination)."""
+    return frameTable['color'].map(
+        lambda c: 'blank' if pd.isna(c) else '%g' % c)
+
+
 class AcquisitionQC(analysistask.ParallelAnalysisTask):
 
     """
@@ -44,7 +66,16 @@ class AcquisitionQC(analysistask.ParallelAnalysisTask):
     (channel, colour and z, or 'fiducial'), from the data organization;
     frames it does not list are measured with an empty channel.
 
+    The colour of every frame, including the ones the data organization
+    does not list (blank frames, extra bead frames), comes from the frame
+    tables the shutter files were made from (get_frame_colors).
+
     MakeFigures draws its figures (merlin.plots.acquisitionplots).
+
+    Parameters:
+        frame_table_path: folder of the frame tables
+            (frame-table-<stem>.csv, as MERci writes them); default: the
+            folder 'metadata' beside the raw data folder.
     """
 
     def __init__(self, dataSet, parameters=None, analysisName=None):
@@ -144,6 +175,38 @@ class AcquisitionQC(analysistask.ParallelAnalysisTask):
         return self.dataSet.load_dataframe_from_csv(
             'frame_statistics', self.get_analysis_name(), fragmentIndex,
             'statistics')
+
+    def get_frame_colors(self) -> pd.DataFrame:
+        """The colour of every frame of each image: columns imageType,
+        imagingRound, frame and color ('650', ..., 'blank'). Read from the
+        frame table of the image's shutter file: the image's HAL .xml (of
+        the first fov) names shutter-<stem>.xml, whose frame table is
+        frame-table-<stem>.csv in frame_table_path. Images without one are
+        left out."""
+        folder = self.parameters.get('frame_table_path', os.path.join(
+            os.path.dirname(os.path.normpath(self.dataSet.rawDataPath)),
+            'metadata'))
+        dataOrganization = self.dataSet.get_data_organization()
+        fileMap = dataOrganization.fileMap
+        tables = []
+        for (imageType, imagingRound), rows in fileMap.groupby(
+                ['imageType', 'imagingRound']):
+            imagePath = dataOrganization._get_image_path(
+                imageType, rows['fov'].iloc[0], imagingRound)
+            xml = self.dataSet.rawDataPortal.open_file(
+                imagePath).get_sibling_with_extension('.xml')
+            stem = shutter_stem(xml.read_as_text()) if xml.exists() \
+                else None
+            path = os.path.join(folder, 'frame-table-%s.csv' % stem)
+            if stem is None or not os.path.exists(path):
+                continue
+            colors = frame_table_colors(pd.read_csv(path, index_col=0))
+            tables.append(pd.DataFrame({
+                'imageType': imageType, 'imagingRound': imagingRound,
+                'frame': colors.index, 'color': colors.to_numpy()}))
+        return pd.concat(tables, ignore_index=True) if tables else \
+            pd.DataFrame(columns=['imageType', 'imagingRound', 'frame',
+                                  'color'])
 
     def get_pixel_value_counts(self, fragmentIndex: int) -> np.ndarray:
         """The number of pixels of each value (columns 0 to the largest

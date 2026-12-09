@@ -75,6 +75,21 @@ class Figure:
         return [(self.name, self.caption, lambda: self._draw(task))]
 
 
+class PerColourFigure(Figure):
+    """One figure per colour of the frames AcquisitionQC measured:
+    name and caption hold %s for the colour, colours(task) lists them
+    and draw(task, colour) draws one."""
+
+    def __init__(self, name, group, caption, taskClass, draw, colours):
+        super().__init__(name, group, caption, taskClass, draw)
+        self._colours = colours
+
+    def items(self, task, context):
+        return [(self.name % c, self.caption % acquisitionplots._colour_name(c),
+                 lambda c=c: self._draw(task, c))
+                for c in self._colours(task)]
+
+
 class PlotClassFigure(Figure):
     """A figure drawn by one of the AbstractPlot classes. The task is
     passed to the plot under the given role (e.g. 'decode_task'). A plot
@@ -167,15 +182,26 @@ FIGURES = [
          'gradient), then every other round minus the first (a change '
          'of focus between rounds shows as colour).',
          acquisitionplots.plot_stage_z_map),
-        ('intensity_histograms',
-         'Pixel intensity of every frame of every fov, one panel per '
-         'round, one line per channel; dashed grey: the bead frames.',
-         acquisitionplots.plot_intensity_histograms),
-        ('fov_intensity_map',
-         'Mean intensity of each fov over the sample, one panel per data '
-         'channel: the median over its z planes of the frame mean.',
-         acquisitionplots.plot_fov_intensity_map),
     ]],
+    PerColourFigure(
+        'intensity_map_%s', 'acquisition',
+        'Median intensity of each fov at the middle plane of the z stack, '
+        '%s, one panel per round, on one colour scale (1st to 99th '
+        'percentile of all its fovs). Bottom right: its distribution over '
+        'the fovs, per round.',
+        acquisitionqc.AcquisitionQC, acquisitionplots.plot_intensity_map,
+        acquisitionplots.map_colours),
+    PerColourFigure(
+        'intensity_by_round_%s', 'acquisition',
+        'Median intensity per fov of the %s frames, one violin per round '
+        '(line: median over the fovs): for data frames at the middle plane '
+        'of the z stack, for bead and blank frames the median over the '
+        'image\'s frames. Frame colours come from the frame tables of the '
+        'shutter files; blank frames have no illumination; unknown: '
+        'frames of an image with no frame table that the data '
+        'organization does not list.',
+        acquisitionqc.AcquisitionQC, acquisitionplots.plot_intensity_by_round,
+        acquisitionplots.round_colours),
 
     Figure('drift_qc', 'registration',
            'Bead shift of each hybridization round against the reference '

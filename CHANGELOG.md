@@ -398,14 +398,17 @@ major version).
     PlotPerformance drew, are drawn again.
   - New `acquisition` group, from the new `AcquisitionQC` task: the
     stage-z the focus lock held at the start of each fov, per round (by
-    fov, as violins, and as maps of each round minus the first), pixel
-    intensity histograms per round and channel, and the mean intensity
-    of each fov per channel.
+    fov, as violins, and as maps of each round minus the first); per
+    colour, maps of each fov's median intensity at the middle plane, one
+    panel per round, and violins of it over the fovs per round, also for
+    bead and blank frames.
 
 - `AcquisitionQC` (`merlin.analysis.acquisitionqc`): a task with no
   dependencies, one fragment per fov, that reads every frame of the raw
   images and saves per frame the count of each pixel value (compressed),
   intensity statistics, and the focus lock record from the `.off` file.
+  The colour of every frame (blank frames included) comes from the frame
+  table of the image's HAL shutter file (`get_frame_colors`).
 - `ImageDataSet.get_image_off_table`: the whole `.off` file of an image.
 
 ### Removed

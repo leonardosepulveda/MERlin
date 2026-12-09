@@ -70,10 +70,30 @@ def test_acquisition_qc_measures_every_frame(qc_task):
 def test_acquisition_figures_on_test_data(qc_task):
     acquisitionplots._load.cache_clear()
     assert acquisitionplots.plot_stage_z_map(qc_task) is None
-    for draw in (acquisitionplots.plot_intensity_histograms,
-                 acquisitionplots.plot_fov_intensity_map):
-        assert draw(qc_task) is not None
+    # No frame tables in the test data: colours from the data organization.
+    mapColours = acquisitionplots.map_colours(qc_task)
+    assert mapColours
+    assert set(mapColours) <= set(acquisitionplots.round_colours(qc_task))
+    for colour in mapColours:
+        assert acquisitionplots.plot_intensity_map(qc_task, colour) \
+            is not None
         plt.close('all')
+    for colour in acquisitionplots.round_colours(qc_task):
+        assert acquisitionplots.plot_intensity_by_round(qc_task, colour) \
+            is not None
+        plt.close('all')
+
+
+def test_frame_colors_from_the_shutter_frame_table():
+    xml = ('<settings><shutters type="string">C:\\hal4000\\'
+           'shutter-bits-blkf1_488f1_650f2.xml</shutters></settings>')
+    assert acquisitionqc.shutter_stem(xml) == 'bits-blkf1_488f1_650f2'
+    assert acquisitionqc.shutter_stem('<settings/>') is None
+    table = pd.DataFrame({'color': [488.0, 650.0, 650.0, np.nan],
+                          'channel': [2.0, 0.0, 0.0, np.nan],
+                          'z': [0.0, 0.5, 1.0, 0.0]})
+    assert list(acquisitionqc.frame_table_colors(table)) == \
+        ['488', '650', '650', 'blank']
 
 
 class _StageZTask:

@@ -396,9 +396,17 @@ major version).
     the svg is saved next to it in the figures folder.
   - The two whole-sample barcode density maps, which only
     PlotPerformance drew, are drawn again.
-  - New `acquisition` group: the stage-z the focus lock held at the
-    start of each fov, per round, read from the raw `.off` files (by
-    fov, as violins, and as maps of each round minus the first).
+  - New `acquisition` group, from the new `AcquisitionQC` task: the
+    stage-z the focus lock held at the start of each fov, per round (by
+    fov, as violins, and as maps of each round minus the first), pixel
+    intensity histograms per round and channel, and the mean intensity
+    of each fov per channel.
+
+- `AcquisitionQC` (`merlin.analysis.acquisitionqc`): a task with no
+  dependencies, one fragment per fov, that reads every frame of the raw
+  images and saves per frame the count of each pixel value (compressed),
+  intensity statistics, and the focus lock record from the `.off` file.
+- `ImageDataSet.get_image_off_table`: the whole `.off` file of an image.
 
 ### Removed
 - `PlotPerformance` and `PlotEngine`; `MakeFigures` draws their plots.

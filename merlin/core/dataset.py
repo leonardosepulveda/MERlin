@@ -1181,14 +1181,18 @@ class ImageDataSet(DataSet):
             imagePath: the path to the image file (.dax or .tif)
         Returns: stage-z value of the .off file 
         """
+        return self.get_image_off_table(imagePath)['stage-z'][0]
+
+    def get_image_off_table(self, imagePath: str) -> pandas.DataFrame:
+        """The focus lock record HAL writes beside the image (.off file):
+        one row per frame, columns frame, offset, power, stage-z and
+        good-offset."""
         filePortal = self.rawDataPortal.open_file(
             imagePath).get_sibling_with_extension('.off')
         lines = filePortal.read_as_text().strip().split('\n')
         columns = lines[0].strip().split(' ')
         data = [line.strip().split(' ') for line in lines[1:]]
-        return pandas.DataFrame(data,
-                                columns = columns, 
-                                dtype = float)['stage-z'][0] 
+        return pandas.DataFrame(data, columns=columns, dtype=float)
 
 class MERFISHDataSet(ImageDataSet):
 

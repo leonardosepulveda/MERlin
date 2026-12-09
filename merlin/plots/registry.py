@@ -9,6 +9,7 @@ Figure(...) line to FIGURES below.
 
 from typing import Callable, Dict, List, Optional, Tuple
 
+from merlin.analysis import acquisitionqc
 from merlin.analysis import decode
 from merlin.analysis import filterbarcodes
 from merlin.analysis import globalalign
@@ -149,14 +150,12 @@ def _plot_class_figures(plotModule, role, group, taskClass, captions,
 
 
 FIGURES = [
-    # Drawn from the raw data, not the warp's results; listed under the
-    # warp task, the one task that reads every round of every fov.
-    *[Figure(name, 'acquisition', caption, warp.FiducialCorrelationWarp,
+    *[Figure(name, 'acquisition', caption, acquisitionqc.AcquisitionQC,
              draw) for name, caption, draw in [
         ('stage_z_by_fov',
-         'Stage-z the focus lock held at the first frame of each fov '
-         '(from the .off file of its bead movie), one line per round. '
-         'Lines that separate show drift between rounds.',
+         'Stage-z the focus lock held at the first frame of each image of '
+         'each fov (from its .off file), one line per round. Lines that '
+         'separate show drift between rounds.',
          acquisitionplots.plot_stage_z_by_fov),
         ('stage_z_violin',
          'Distribution of the same stage-z over all fovs, one violin '
@@ -168,6 +167,14 @@ FIGURES = [
          'gradient), then every other round minus the first (a change '
          'of focus between rounds shows as colour).',
          acquisitionplots.plot_stage_z_map),
+        ('intensity_histograms',
+         'Pixel intensity of every frame of every fov, one panel per '
+         'round, one line per channel; dashed grey: the bead frames.',
+         acquisitionplots.plot_intensity_histograms),
+        ('fov_intensity_map',
+         'Mean intensity of each fov over the sample, one panel per data '
+         'channel: the median over its z planes of the frame mean.',
+         acquisitionplots.plot_fov_intensity_map),
     ]],
 
     Figure('drift_qc', 'registration',

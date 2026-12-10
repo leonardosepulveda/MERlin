@@ -59,70 +59,66 @@ def plot_volume_distribution(exportTask):
     return fig
 
 
-def _depth_bins(cells: pandas.DataFrame):
-    """Each cell's z-corrected bin, as the bin's centre, or None without
-    z-corrected."""
-    if 'depth' not in cells or cells['depth'].isna().all():
-        return None
-    return (np.floor(cells['depth'] / DEPTH_BIN_UM) + 0.5) * DEPTH_BIN_UM
-
-
-def _median_band(ax, values, volume):
-    """Median cell volume in each 1 um bin of values, with the 25th to
-    75th percentile, for bins with at least MIN_CELLS_PER_DEPTH_BIN
-    cells."""
+def _volume_quartiles(values, volume):
+    """25th, 50th and 75th percentile of cell volume in each 1 um bin of
+    values (index: bin centre), for bins with at least
+    MIN_CELLS_PER_DEPTH_BIN cells."""
     valueBin = (np.floor(values / DEPTH_BIN_UM) + 0.5) * DEPTH_BIN_UM
     grouped = volume.groupby(valueBin)
     summary = grouped.quantile([0.25, 0.5, 0.75]).unstack()
-    summary = summary[grouped.size() >= MIN_CELLS_PER_DEPTH_BIN]
-    ax.fill_between(summary.index, summary[0.25], summary[0.75],
-                    color='tab:blue', alpha=0.25, lw=0,
-                    label='25th to 75th percentile')
-    ax.plot(summary.index, summary[0.5], color='tab:blue', label='median')
+    return summary[grouped.size() >= MIN_CELLS_PER_DEPTH_BIN]
 
 
 def plot_volume_vs_z(exportTask):
-    """Median cell volume against the z of the cell centre (left) and
-    against its z-corrected (right, when the export has it), with the
-    25th to 75th percentile."""
+    """Median cell volume against the z of the cell centre, with the 25th
+    to 75th percentile, and the median against z-corrected (dashed) on
+    top when the export has it."""
     cells = _cells(exportTask)
     z = _cell_z(exportTask)
-    hasCorrected = 'depth' in cells and cells['depth'].notna().any()
-    if z is None and not hasCorrected:
+    if z is None:
         return None
-    panels = ([('z of the cell centre in the stack (um)', z)]
-              if z is not None else [])
-    if hasCorrected:
-        panels.append(('z-corrected of the cell centre (um)',
-                       cells['depth']))
-    fig, axes = plt.subplots(1, len(panels), figsize=(7 * len(panels), 5),
-                             sharey=True, squeeze=False)
-    for ax, (label, values) in zip(axes[0], panels):
-        _median_band(ax, values, cells['volume'])
-        ax.set_xlabel(label)
-        ax.set_ylim(bottom=0)
-    axes[0, 0].set_ylabel('Cell volume (um$^3$)')
-    axes[0, 0].legend()
-    fig.suptitle('Cell volume against z and z-corrected (%g um bins with '
-                 'at least %i cells)' % (DEPTH_BIN_UM,
-                                         MIN_CELLS_PER_DEPTH_BIN))
+    fig, ax = plt.subplots(figsize=(8, 5))
+    summary = _volume_quartiles(z, cells['volume'])
+    ax.fill_between(summary.index, summary[0.25], summary[0.75],
+                    color='tab:blue', alpha=0.25, lw=0,
+                    label='z: 25th to 75th percentile')
+    ax.plot(summary.index, summary[0.5], color='tab:blue', label='z: median')
+    if 'depth' in cells and cells['depth'].notna().any():
+        corrected = _volume_quartiles(cells['depth'], cells['volume'])
+        ax.plot(corrected.index, corrected[0.5], color='tab:orange',
+                ls='--', label='z-corrected: median')
+    ax.set_xlabel('z or z-corrected of the cell centre (um)')
+    ax.set_ylabel('Cell volume (um$^3$)')
+    ax.set_ylim(bottom=0)
+    ax.set_title('Cell volume against z (%g um bins with at least %i '
+                 'cells)' % (DEPTH_BIN_UM, MIN_CELLS_PER_DEPTH_BIN))
+    ax.legend()
     return fig
 
 
-def plot_cells_per_z_corrected(exportTask):
-    """Number of cells in each z-corrected bin."""
+def plot_cells_per_z(exportTask):
+    """Number of cells in each 1 um bin of z and of z-corrected, as
+    lines."""
     cells = _cells(exportTask)
-    depthBin = _depth_bins(cells)
-    if depthBin is None:
+    z = _cell_z(exportTask)
+    series = [(label, values, colour, ls) for label, values, colour, ls in
+              [('z', z, 'tab:blue', '-'),
+               ('z-corrected', cells.get('depth'), 'tab:orange', '--')]
+              if values is not None and values.notna().any()]
+    if not series:
         return None
-    counts = depthBin.value_counts().sort_index()
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.bar(counts.index, counts.values, width=DEPTH_BIN_UM,
-           color='slategray')
-    ax.set_xlabel('z-corrected (um)')
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for label, values, colour, ls in series:
+        counts = ((np.floor(values.dropna() / DEPTH_BIN_UM) + 0.5)
+                  * DEPTH_BIN_UM).value_counts().sort_index()
+        ax.step(counts.index, counts.values, where='mid', color=colour,
+                ls=ls, label=label)
+    ax.set_xlabel('z or z-corrected of the cell centre (um)')
     ax.set_ylabel('Number of cells')
-    ax.set_title('Cells per %g um of z-corrected (%i cells)'
-                 % (DEPTH_BIN_UM, counts.sum()))
+    ax.set_ylim(bottom=0)
+    ax.set_title('Cells per %g um of z and z-corrected (%i cells)'
+                 % (DEPTH_BIN_UM, len(cells)))
+    ax.legend()
     return fig
 
 
@@ -470,13 +466,6 @@ def plot_volume_within_fov(exportTask, nBins: int):
     return fig
 
 
-#: bin width of the cell z (stack z of the cell centre), in microns
-Z_BIN_UM = 1.0
-#: the histogram lines of plot_volume_histograms_by_z span these
-#: percentiles of each z bin's volumes
-LINE_PERCENTILES = (5, 95)
-
-
 def _depth_task(exportTask):
     name = exportTask.parameters.get('depth_task')
     return exportTask.dataSet.load_analysis_task(name) if name else None
@@ -498,76 +487,10 @@ def _cell_z(exportTask):
         cells['center_y'].to_numpy(), np.zeros(len(cells)))
 
 
-def _volume_by_z(exportTask):
-    """(bin centres, log10 volumes per bin) of the z bins with at least
-    MIN_CELLS_PER_DEPTH_BIN cells, or None."""
-    z = _cell_z(exportTask)
-    if z is None:
-        return None
-    volume = _cells(exportTask)['volume']
-    keep = z.notna() & (volume > 0)
-    zBin = (np.floor(z[keep] / Z_BIN_UM) + 0.5) * Z_BIN_UM
-    groups = [(c, np.log10(v.to_numpy()))
-              for c, v in volume[keep].groupby(zBin)
-              if len(v) >= MIN_CELLS_PER_DEPTH_BIN]
-    return groups or None
-
-
 def _log_volume_ticks(axis):
     ticks = [10, 30, 100, 300, 1000, 3000, 10000]
     axis.set_ticks(np.log10(ticks))
     axis.set_ticklabels([str(t) for t in ticks])
-
-
-def plot_volume_by_z_violin(exportTask):
-    """Cell volume against the z of the cell centre, one violin per z
-    bin."""
-    groups = _volume_by_z(exportTask)
-    if groups is None:
-        return None
-    centres = [c for c, _ in groups]
-    fig, ax = plt.subplots(figsize=(max(8, 0.22 * len(groups) + 2), 5))
-    parts = ax.violinplot([v for _, v in groups], centres,
-                          widths=0.85 * Z_BIN_UM, showmedians=True,
-                          showextrema=False)
-    for body in parts['bodies']:
-        body.set_facecolor('tab:blue')
-        body.set_alpha(0.5)
-    parts['cmedians'].set_color('tab:blue')
-    _log_volume_ticks(ax.yaxis)
-    ax.set_xlabel('z of the cell centre in the stack (um)')
-    ax.set_ylabel('Cell volume (um$^3$, log scale)')
-    ax.set_title('Cell volume by z (%g um bins with at least %i cells; '
-                 'line: median)' % (Z_BIN_UM, MIN_CELLS_PER_DEPTH_BIN))
-    return fig
-
-
-def plot_volume_histograms_by_z(exportTask):
-    """The histogram of cell volume in each z bin as a line drawn at its
-    z, between that bin's LINE_PERCENTILES."""
-    groups = _volume_by_z(exportTask)
-    if groups is None:
-        return None
-    allValues = np.concatenate([v for _, v in groups])
-    edges = np.linspace(*np.percentile(allValues, [0.5, 99.5]), 61)
-    centresX = (edges[:-1] + edges[1:]) / 2
-    densities = [np.histogram(v, edges, density=True)[0] for _, v in groups]
-    height = 2.5 * Z_BIN_UM / max(d.max() for d in densities)
-    cmap = plt.get_cmap('viridis')
-    zs = [c for c, _ in groups]
-    fig, ax = plt.subplots(figsize=(8, 9))
-    for (z, values), density in zip(groups, densities):
-        low, high = np.percentile(values, LINE_PERCENTILES)
-        inside = (centresX >= low) & (centresX <= high)
-        ax.plot(centresX[inside], z + height * density[inside], lw=1,
-                color=cmap((z - zs[0]) / max(zs[-1] - zs[0], 1)))
-    _log_volume_ticks(ax.xaxis)
-    ax.set_xlabel('Cell volume (um$^3$, log scale)')
-    ax.set_ylabel('z of the cell centre in the stack (um)')
-    ax.set_title('Histogram of cell volume in each %g um z bin, drawn at '
-                 'its z,\nfrom its %ith to its %ith percentile'
-                 % ((Z_BIN_UM,) + LINE_PERCENTILES))
-    return fig
 
 
 def plot_z_corrected_vs_z(exportTask):

@@ -54,25 +54,16 @@ def test_cell_z_is_recovered_from_the_depth_when_not_saved():
 def test_cell_figures_by_z_and_depth():
     cellplots._cellTables.clear()
     task, _ = _export_task()
-    for draw in (cellplots.plot_volume_by_z_violin,
-                 cellplots.plot_volume_histograms_by_z,
-                 cellplots.plot_z_corrected_vs_z,
+    for draw in (cellplots.plot_z_corrected_vs_z,
                  cellplots.plot_z_corrected_minus_z_map,
-                 cellplots.plot_cells_per_z_corrected):
+                 cellplots.plot_cells_per_z):
         assert draw(task) is not None
         plt.close('all')
-    # Volume against z (left) and z-corrected (right), sharing y.
+    # One panel: the z band and median, and the z-corrected median dashed.
     fig = cellplots.plot_volume_vs_z(task)
-    assert [ax.get_xlabel().split()[0] for ax in fig.axes] \
-        == ['z', 'z-corrected']
-    plt.close('all')
-    # Each histogram line spans its bin's 5th to 95th percentile only.
-    fig = cellplots.plot_volume_histograms_by_z(task)
-    cells = cellplots._cells(task)
-    first = fig.axes[0].lines[0].get_xdata()
-    values = np.log10(cells.loc[cells['z'] < 1, 'volume'])
-    low, high = np.percentile(values, [5, 95])
-    assert first.min() >= low and first.max() <= high
+    assert len(fig.axes) == 1
+    assert [line.get_linestyle() for line in fig.axes[0].lines] \
+        == ['-', '--']
     plt.close('all')
     cellplots._cellTables.clear()
 

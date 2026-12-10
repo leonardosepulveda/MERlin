@@ -32,7 +32,7 @@ from merlin.plots import warpplots
 
 #: figure groups, in the order of the pipeline
 GROUPS = ['acquisition', 'registration', 'stitching', 'optimize', 'decode', 'filter',
-          'segmentation', 'resources']
+          'segmentation', 'barcodes', 'resources']
 
 
 class FigureContext:
@@ -389,23 +389,14 @@ FIGURES = [
          'Histogram of cell volume (log-spaced bins), median marked.',
          cellplots.plot_volume_distribution),
         ('cell_volume_vs_z',
-         'Median cell volume in each 1 um bin of the z of the cell centre '
-         '(left) and of its z-corrected (right: corrected for the fov z '
-         'offsets and the focal tilt), with the 25th to 75th percentile.',
+         'Median cell volume in each 1 um bin of the z of the cell centre, '
+         'with the 25th to 75th percentile; dashed: the median against '
+         'z-corrected (corrected for the fov z offsets and the focal tilt).',
          cellplots.plot_volume_vs_z),
-        ('cells_per_z_corrected',
-         'Number of cells in each 1 um bin of z-corrected.',
-         cellplots.plot_cells_per_z_corrected),
-        ('cell_volume_by_z_violin',
-         'Cell volume against the z of the cell centre in its fov\'s z '
-         'stack, one violin per 1 um bin of z (bins with at least 10 '
-         'cells; line: median), log scale.',
-         cellplots.plot_volume_by_z_violin),
-        ('cell_volume_histograms_by_z',
-         'Histogram of cell volume in each 1 um bin of z, drawn as a line '
-         'at its z, from the bin\'s 5th to its 95th percentile: how the '
-         'distribution of cell size changes through the stack.',
-         cellplots.plot_volume_histograms_by_z),
+        ('cells_per_z',
+         'Number of cells in each 1 um bin of z (solid) and of z-corrected '
+         '(dashed).',
+         cellplots.plot_cells_per_z),
         *[('fov_example_p%i' % p,
            'DAPI of the fov at the %ith percentile of cells per fov, at '
            'the z plane with the most cells, with the cells of that plane '
@@ -433,7 +424,7 @@ FIGURES = [
           for n in cellplots.IN_FOV_BINS],
     ]],
 
-    *[Figure('genes_vs_barcodes_%s' % kind, 'segmentation',
+    *[Figure('genes_vs_barcodes_%s' % kind, 'barcodes',
              'Genes per cell against gene barcodes per cell (blank barcodes '
              'left out), both log10(n + 1), as a %s; above and right, the '
              'distribution of each, median dashed.' % description,
@@ -443,7 +434,7 @@ FIGURES = [
       for kind, description in [('scatter', 'scatter of up to 200,000 '
                                  'cells'), ('heatmap', '2D histogram')]],
     WithCellsFigure(
-        'volume_vs_barcodes', 'segmentation',
+        'volume_vs_barcodes', 'barcodes',
         'Gene barcodes per cell (blank barcodes left out) against cell '
         'volume (from ExportCellMetadata), as a 2D histogram; white: the '
         'median number of barcodes in each volume bin.',

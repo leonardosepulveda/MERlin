@@ -396,6 +396,9 @@ major version).
     the svg is saved next to it in the figures folder.
   - The two whole-sample barcode density maps, which only
     PlotPerformance drew, are drawn again.
+  - The RegistrationDiagnostics figure also draws check 1 (same vs
+    unrelated fov registration peak) and, below the panels, the
+    recommended warp and stitching parameters with their reasons.
   - The drift QC of FiducialCorrelationWarp is three figures (shift
     vectors, shift distance histogram, deviation heatmap); the vector
     and histogram axes span 1.2 x the largest value.

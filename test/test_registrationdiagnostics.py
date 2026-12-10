@@ -38,7 +38,9 @@ def test_registration_diagnostics_writes_report(simple_merfish_data):
     from matplotlib import pyplot as plt
     from merlin.plots import registrationplots
     fig = registrationplots.plot_registration_diagnostics(task)
-    assert len(fig.axes) == 3
+    # template, checks 1-3 and the recommendation below them
+    assert len(fig.axes) == 5
+    assert 'FiducialCorrelationWarp:' in fig.axes[-1].texts[0].get_text()
     plt.close(fig)
 
 

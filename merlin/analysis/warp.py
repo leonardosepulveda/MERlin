@@ -510,13 +510,6 @@ class FiducialCorrelationWarp(Warp):
 
         self._process_transformations(transformations, fragmentIndex)
 
-    def _generate_verification_figures(self) -> None:
-        """Generate this task's verification figures -- see
-        merlin.plots.warpplots for the actual plotting code.
-        """
-        from merlin.plots import warpplots
-        warpplots.generate_drift_qc(self)
-
 
 class FiducialCorrelationWarp3D(FiducialCorrelationWarp):
 

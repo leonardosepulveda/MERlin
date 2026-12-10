@@ -2,6 +2,7 @@ import importlib
 import math
 from typing import Dict
 import networkx
+from merlin.analysis import makefigures
 from merlin.core import analysistask
 from merlin.core import dataset
 
@@ -283,18 +284,6 @@ class SnakemakeRule(object):
             self._analysisTask.dataSet.dataSetName)
         return self._add_quotes(shellString)
 
-    def _generate_figures_shell(self) -> str:
-        shellString = self._base_shell_command()
-        shellString += ' --figures-only'
-        shellString += ' ' + self._clean_string(
-            self._analysisTask.dataSet.dataSetName)
-        return self._add_quotes(shellString)
-
-    def figures_output(self) -> str:
-        return self._add_quotes(self._clean_string(
-            self._analysisTask.dataSet.analysis_figures_filename(
-                self._analysisTask)))
-
     def as_string(self) -> str:
         ruleName = self._analysisTask.get_analysis_name()
         fullString = ('rule %s:\n\tinput: %s\n\toutput: %s\n\tmessage: %s%s\n\t'
@@ -326,24 +315,6 @@ class SnakemakeRule(object):
                    self._generate_resources(
                        self._cluster_resources_for_rule(doneRuleName)),
                    self._generate_done_shell())
-        # Figures get their own rule, run once the task is done. Nothing
-        # depends on it, so slow or failing figures never hold up or stop
-        # the tasks downstream.
-        if self._analysisTask.has_verification_figures():
-            figuresRuleName = ruleName + 'Figures'
-            fullString += \
-                ('rule %s:\n\tinput: %s\n\toutput: %s\n\tmessage: %s%s\n\t'
-                 + 'shell: %s\n\n')\
-                % (figuresRuleName,
-                   self._add_quotes(self._clean_string(
-                       self._analysisTask.dataSet.analysis_done_filename(
-                           self._analysisTask))),
-                   self.figures_output(),
-                   self._add_quotes(
-                       'Drawing %s figures' % self._analysisTask.analysisName),
-                   self._generate_resources(
-                       self._cluster_resources_for_rule(figuresRuleName)),
-                   self._generate_figures_shell())
         return fullString
 
     def full_output(self) -> str:
@@ -396,6 +367,21 @@ class SnakefileGenerator(object):
 
         return [k for k, v in taskGraph.out_degree if v == 0]
 
+    def _add_figure_task(self, analysisTasks) -> None:
+        """Add a MakeFigures task that runs after every other task, unless
+        the analysis parameters already list one. All figures are drawn
+        by this one task, so the workflow has one figure rule however
+        many tasks have figures."""
+        if any(isinstance(t, makefigures.MakeFigures)
+               for t in analysisTasks.values()):
+            return
+        figureTask = makefigures.MakeFigures(
+            self._dataSet,
+            {'run_after_tasks': self._identify_terminal_tasks(analysisTasks)})
+        # The tasks it waits for change with the analysis parameters.
+        figureTask.save(overwrite=True)
+        analysisTasks[figureTask.get_analysis_name()] = figureTask
+
     def generate_workflow(self) -> str:
         """Generate a snakemake workflow for the analysis parameters
         of this SnakemakeGenerator and save the workflow into the dataset.
@@ -404,17 +390,22 @@ class SnakefileGenerator(object):
             the path to the generated snakemake workflow
         """
         analysisTasks = self._parse_parameters()
+        # The figure task is requested together with the tasks it waits
+        # for, not instead of them. Snakemake does not remake a missing
+        # input of a target that exists, so a task added to the analysis
+        # parameters later (or reset) would never run if the figure
+        # task's old output were the only target.
         terminalTasks = self._identify_terminal_tasks(analysisTasks)
+        self._add_figure_task(analysisTasks)
+        terminalTasks += [t for t in self._identify_terminal_tasks(
+            analysisTasks) if t not in terminalTasks]
 
         ruleList = {k: SnakemakeRule(v, self._pythonPath, self._clusterConfig)
                     for k, v in analysisTasks.items()}
 
         workflowString = 'rule all: \n\tinput: ' + \
             ','.join([ruleList[x].full_output()
-                      for x in terminalTasks]
-                     + [ruleList[x].figures_output()
-                        for x, t in analysisTasks.items()
-                        if t.has_verification_figures()]) + '\n\n'
+                      for x in terminalTasks]) + '\n\n'
         workflowString += '\n'.join([x.as_string() for x in ruleList.values()])
 
         return self._dataSet.save_workflow(workflowString)

@@ -1,10 +1,24 @@
 from matplotlib import pyplot as plt
 import numpy as np
-import pandas
 from typing import List
 
+from merlin.plots import _style
+from merlin.plots import decodeplots
 from merlin.plots._base import AbstractPlot, PlotMetadata
 from merlin.analysis import filterbarcodes
+
+
+def _show_spatial_counts(ax, spatialMetadata, counts) -> None:
+    """Show barcode counts per bin over the whole sample. counts is
+    indexed [x bin, y bin], so it is transposed to put x across and y
+    up."""
+    xBins, yBins = spatialMetadata.spatialXBins, spatialMetadata.spatialYBins
+    image = plt.imshow(counts.T, origin='lower',
+                       extent=(xBins[0], xBins[-1], yBins[0], yBins[-1]),
+                       cmap=plt.get_cmap('Greys'))
+    plt.xlabel('X position (microns)')
+    plt.ylabel('Y position (microns)')
+    _style.colorbar(image, ax, 'Barcode count')
 
 
 class CodingBarcodeSpatialDistribution(AbstractPlot):
@@ -25,14 +39,8 @@ class CodingBarcodeSpatialDistribution(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/GlobalSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialCodingCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
-        plt.xlabel('X position (pixels)')
-        plt.ylabel('Y position (pixels)')
+        _show_spatial_counts(ax, spatialMetadata, spatialMetadata.spatialCodingCounts)
         plt.title('Spatial distribution of coding barcodes')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
 
         return fig
 
@@ -55,14 +63,8 @@ class BlankBarcodeSpatialDistribution(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/GlobalSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialBlankCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
-        plt.xlabel('X position (pixels)')
-        plt.ylabel('Y position (pixels)')
+        _show_spatial_counts(ax, spatialMetadata, spatialMetadata.spatialBlankCounts)
         plt.title('Spatial distribution of blank barcodes')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
 
         return fig
 
@@ -113,14 +115,13 @@ class CodingBarcodeFOVDistributionPlot(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/FOVSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialCodingCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
+        image = plt.imshow(spatialMetadata.spatialCodingCounts,
+                           extent=spatialMetadata.get_spatial_extents(),
+                           cmap=plt.get_cmap('Greys'))
         plt.xlabel('X position (pixels)')
         plt.ylabel('Y position (pixels)')
         plt.title('Spatial distribution of coding barcodes within FOV')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
+        _style.colorbar(image, ax, 'Barcode count')
 
         return fig
 
@@ -142,14 +143,13 @@ class BlankBarcodeFOVDistributionPlot(AbstractPlot):
 
         spatialMetadata = inputMetadata[
             'filterplots/FOVSpatialDistributionMetadata']
-        plt.imshow(spatialMetadata.spatialBlankCounts,
-                   extent=spatialMetadata.get_spatial_extents(),
-                   cmap=plt.get_cmap('Greys'))
+        image = plt.imshow(spatialMetadata.spatialBlankCounts,
+                           extent=spatialMetadata.get_spatial_extents(),
+                           cmap=plt.get_cmap('Greys'))
         plt.xlabel('X position (pixels)')
         plt.ylabel('Y position (pixels)')
         plt.title('Spatial distribution of blank barcodes within FOV')
-        cbar = plt.colorbar(ax=ax)
-        cbar.set_label('Barcode count', rotation=270)
+        _style.colorbar(image, ax, 'Barcode count')
 
         return fig
 
@@ -171,28 +171,8 @@ class FilteredBarcodeAbundancePlot(AbstractPlot):
         decodeMetadata = inputMetadata[
             'filterplots/FilteredBarcodesMetadata']
 
-        barcodeCounts = decodeMetadata.barcodeCounts
-        countDF = pandas.DataFrame(decodeMetadata.barcodeCounts,
-                                   index=np.arange(len(barcodeCounts)),
-                                   columns=['counts'])
-
-        codingDF = countDF[countDF.index.isin(codebook.get_coding_indexes())]\
-            .sort_values(by='counts', ascending=False)
-        blankDF = countDF[countDF.index.isin(codebook.get_blank_indexes())]\
-            .sort_values(by='counts', ascending=False)
-
-        fig = plt.figure(figsize=(10, 5))
-        plt.plot(np.arange(len(codingDF)), np.log10(codingDF['counts']),
-                 'b.')
-        plt.plot(np.arange(len(codingDF), len(countDF)),
-                 np.log10(blankDF['counts']), 'r.')
-        plt.xlabel('Sorted barcode index')
-        plt.ylabel('Count (log10)')
-        plt.title('Barcode abundances')
-        plt.legend(['Coding', 'Blank'])
-        plt.tight_layout(pad=0.2)
-
-        return fig
+        return decodeplots.plot_barcode_abundance(
+            decodeMetadata.barcodeCounts, codebook)
 
 
 class AdaptiveFilterBarcodeDistributionPlots(AbstractPlot):
@@ -223,32 +203,29 @@ class AdaptiveFilterBarcodeDistributionPlots(AbstractPlot):
         fig = plt.figure(figsize=(20, 30))
         for i in range(min(len(areaBins), 6)):
             plt.subplot(6, 4, 4*i+1)
-            plt.imshow(blankHistogram[:, :, i] + codingHistogram[:, :, i],
-                       extent=plotExtent, origin='lower', aspect='auto',
-                       cmap='OrRd')
-            cbar = plt.colorbar()
-            cbar.set_label('Barcode count', rotation=270, labelpad=8)
+            image = plt.imshow(
+                blankHistogram[:, :, i] + codingHistogram[:, :, i],
+                extent=plotExtent, origin='lower', aspect='auto', cmap='OrRd')
+            _style.colorbar(image, plt.gca(), 'Barcode count')
             plt.ylabel('Area=%i\nMean intensity (log10)' % areaBins[i])
             plt.xlabel('Minimum distance')
             if i == 0:
                 plt.title('Distribution of all barcodes')
 
             plt.subplot(6, 4, 4*i+2)
-            plt.imshow(blankHistogram[:, :, i], extent=plotExtent,
-                       origin='lower', aspect='auto', cmap='OrRd')
-            cbar = plt.colorbar()
-            cbar.set_label('Blank count', rotation=270, labelpad=8)
+            image = plt.imshow(blankHistogram[:, :, i], extent=plotExtent,
+                               origin='lower', aspect='auto', cmap='OrRd')
+            _style.colorbar(image, plt.gca(), 'Blank count')
             plt.ylabel('Mean intensity (log10)')
             plt.xlabel('Minimum distance')
             if i == 0:
                 plt.title('Distribution of blank barcodes')
 
             plt.subplot(6, 4, 4*i+3)
-            plt.imshow(blankFraction[:, :, i], extent=plotExtent,
-                       origin='lower', aspect='auto', cmap='OrRd',
-                       vmax=1.0)
-            cbar = plt.colorbar()
-            cbar.set_label('Blank fraction', rotation=270, labelpad=8)
+            image = plt.imshow(blankFraction[:, :, i], extent=plotExtent,
+                               origin='lower', aspect='auto', cmap='OrRd',
+                               vmax=1.0)
+            _style.colorbar(image, plt.gca(), 'Blank fraction')
             plt.ylabel('Mean intensity (log10)')
             plt.xlabel('Minimum distance')
             if i == 0:

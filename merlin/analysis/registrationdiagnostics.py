@@ -77,10 +77,10 @@ class RegistrationDiagnostics(analysistask.AnalysisTask):
     dominates them. Run it before the full analysis.
 
     Writes a JSON report (`registration_diagnostics`), the per-FOV and
-    per-band measurements (CSV) and a figure. The report ends with a
-    recommended parameter block for both tasks, each choice explained by
-    the check that drove it. It reports, recommends and warns; no task
-    reads it. `fail_on_warning` raises instead of warning.
+    per-band measurements (CSV); MakeFigures draws its figure. The report
+    ends with a recommended parameter block for both tasks, each choice
+    explained by the check that drove it. It reports, recommends and
+    warns; no task reads it. `fail_on_warning` raises instead of warning.
 
     The camera template is built here in memory, as `warp.FiducialTemplate`
     builds it, from `n_template_fovs` FOVs outside the subset. Images are
@@ -267,8 +267,10 @@ class RegistrationDiagnostics(analysistask.AnalysisTask):
             if k.startswith('check') and report[k].get('warning')]
         self.dataSet.save_json_analysis_result(
             report, 'registration_diagnostics', self.analysisName)
-        self._save_figure(rounds, bands, templates[(referenceChannel, None)],
-                          micronsPerPixel)
+        # Kept for the figure, which MakeFigures draws
+        # (merlin.plots.registrationplots).
+        self.dataSet.save_numpy_analysis_result(
+            templates[(referenceChannel, None)], 'reference_template', self)
 
         for message in report['warnings']:
             if self.parameters['fail_on_warning']:
@@ -458,38 +460,3 @@ class RegistrationDiagnostics(analysistask.AnalysisTask):
                 'FiducialCorrelationWarp_reasons': warpReasons,
                 'RegisterFovNeighbors': stitchBlock,
                 'RegisterFovNeighbors_reasons': stitchReasons}
-
-    def _save_figure(self, rounds, bands, template, micronsPerPixel):
-        from matplotlib import pyplot as plt
-        fig, axes = plt.subplots(1, 3, figsize=(18, 6))
-        low, high = np.percentile(template, [1, 99])
-        axes[0].imshow(template, cmap='gray', vmin=low, vmax=high)
-        axes[0].set_title('reference-round camera template')
-        if 'last_dy_px' in rounds:
-            for (variant, g), marker in zip(rounds.groupby('variant'), 'os'):
-                for axis, color in (('dy', '#eb6834'), ('dx', '#2a78d6')):
-                    axes[1].scatter(g['first_%s_px' % axis] * micronsPerPixel,
-                                    g['last_%s_px' % axis] * micronsPerPixel,
-                                    s=20, marker=marker, color=color, alpha=0.7,
-                                    label='%s %s' % (variant, axis))
-            axes[1].axline((0, 0), slope=1, color='k', lw=1, ls='--')
-            axes[1].legend()
-        axes[1].set_xlabel('shift from first bead frames (um)')
-        axes[1].set_ylabel('shift from last bead frames (um)')
-        axes[1].set_title('check 2: round shift, measured twice')
-        for x, (variant, kind) in enumerate(
-                [(v, k) for v in ('raw', 'template') for k in ('no_overlap', 'real')]):
-            g = bands[(bands.variant == variant) & (bands.kind == kind)]
-            axes[2].scatter(np.full(len(g), x) + np.random.default_rng(0).uniform(
-                -0.2, 0.2, len(g)), g.perpendicular_px.abs().clip(lower=1e-2),
-                s=12, alpha=0.7)
-        axes[2].set_yscale('log')
-        axes[2].set_xticks(range(4))
-        axes[2].set_xticklabels(['raw null', 'raw real', 'template null',
-                                 'template real'])
-        axes[2].axhline(NULL_BAND_LOCK_PX, color='#c0392b', ls='--', lw=1)
-        axes[2].set_ylabel('|perpendicular band shift| (px)')
-        axes[2].set_title('check 3: stitching bands')
-        fig.tight_layout()
-        self.dataSet.save_figure(self, fig, 'registration_diagnostics')
-        plt.close(fig)

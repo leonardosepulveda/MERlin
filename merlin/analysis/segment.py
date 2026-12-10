@@ -49,15 +49,6 @@ class FeatureSavingAnalysisTask(analysistask.ParallelAnalysisTask):
         """
         return spatialfeature.HDF5SpatialFeatureDB(self.dataSet, self)
 
-    def _generate_verification_figures(self) -> None:
-        """Generate the segmentationplots figures (segment_task-only) as
-        soon as this task is done, instead of waiting for the separate
-        PlotPerformance task. Covers every FeatureSavingAnalysisTask
-        subclass (WatershedSegment, CellPoseSegment3D, CellPoseSegmentSAM,
-        RefineCellDatabases).
-        """
-        self._generate_plots_for_role('segment_task')
-
 
 class WatershedSegment(FeatureSavingAnalysisTask):
 
@@ -618,21 +609,31 @@ class CellPoseSegmentSAM(FeatureSavingAnalysisTask):
         # here we get more z positions
         zPositions = self.dataSet.get_z_positions_segmentation(fov)
 
-        stack = []
-        for zPos in zPositions:
-            rawImage = self.dataSet.get_raw_image(channelIndex, fov, zPos)
-            outputDtype = rawImage.dtype
-            if self.parameters['use_ffc']:
-                # the field is in camera pixels, so correct before the
-                # warp. float32 output: corrected corners can pass the
-                # raw range.
-                rawImage = CreateFfc.apply_ffc(
-                    rawImage, *self._ffc_inputs(channelIndex))
-                outputDtype = np.float32
-            warpedImage = transform.warp(rawImage, transformation, preserve_range=True)
-            stack.append(warpedImage)
+        stack = [self.read_image_plane(fov, channelIndex, zPos,
+                                       transformation)
+                 for zPos in zPositions]
+        return np.array(stack)
 
-        return np.array(stack).astype(outputDtype)
+    def read_image_plane(self, fov: int, channelIndex: int, zPos: float,
+                         transformation=None) -> np.ndarray:
+        """One plane as cellpose sees it (before downsampling): flat-field
+        corrected if use_ffc, then warped onto the reference round."""
+        if transformation is None:
+            transformation = self.dataSet.load_analysis_task(
+                self.parameters['warp_task']).get_transformation(
+                    fov, channelIndex)
+        rawImage = self.dataSet.get_raw_image(channelIndex, fov, zPos)
+        outputDtype = rawImage.dtype
+        if self.parameters['use_ffc']:
+            # the field is in camera pixels, so correct before the
+            # warp. float32 output: corrected corners can pass the
+            # raw range.
+            rawImage = CreateFfc.apply_ffc(
+                rawImage, *self._ffc_inputs(channelIndex))
+            outputDtype = np.float32
+        warpedImage = transform.warp(rawImage, transformation,
+                                     preserve_range=True)
+        return warpedImage.astype(outputDtype)
 
     def _anisotropy_override(self):
         """The anisotropy parameter as a float, or None when it is 'auto'
@@ -1234,13 +1235,16 @@ class CombineCleanedBoundaries(analysistask.AnalysisTask):
         return featureReads * 20 * len(dataSet.get_fovs()) / 60
 
     def get_cell_depths(self, featureDB,
-                        metadata: pandas.DataFrame = None) -> pandas.Series:
+                        metadata: pandas.DataFrame = None,
+                        z: pandas.Series = None) -> pandas.Series:
         """The tissue depth of each cell's centre (bounding-box centre, mean
         z of its planes), indexed by cell id as a string. metadata is
-        featureDB.read_feature_metadata(), read here if not given."""
+        featureDB.read_feature_metadata() and z the cells' z centres in
+        the same order, read here if not given."""
         if metadata is None:
             metadata = featureDB.read_feature_metadata()
-        z = featureDB.read_feature_z_centres().reindex(metadata.index)
+        if z is None:
+            z = featureDB.read_feature_z_centres().reindex(metadata.index)
         return pandas.Series(self.get_tissue_depth(
             metadata['fov'].values, metadata['center_x'].values,
             metadata['center_y'].values, z.values),
@@ -1329,7 +1333,10 @@ class RefineCellDatabases(FeatureSavingAnalysisTask):
 
 class ExportCellMetadata(analysistask.AnalysisTask):
     """
-    An analysis task exports cell metadata.
+    An analysis task exports cell metadata: one row per cell with its fov,
+    volume, centre and bounding box, its z (the mean z of the planes that
+    hold its boundary, in microns of the fov's z stack) and, with a
+    depth_task, its tissue depth.
     """
 
     def __init__(self, dataSet, parameters=None, analysisName=None):
@@ -1342,10 +1349,9 @@ class ExportCellMetadata(analysistask.AnalysisTask):
         return 2048
 
     def get_estimated_time(self):
-        if self.parameters.get('depth_task'):
-            return 30 + CombineCleanedBoundaries.cell_depth_minutes(
-                self.dataSet, 1)
-        return 30
+        # One pass over every fov's feature attributes for the cell z.
+        return 30 + CombineCleanedBoundaries.cell_depth_minutes(
+            self.dataSet, 1)
 
     def get_dependencies(self):
         depthTask = self.parameters.get('depth_task')
@@ -1355,10 +1361,11 @@ class ExportCellMetadata(analysistask.AnalysisTask):
     def _run_analysis(self):
         featureDB = self.segmentTask.get_feature_database()
         df = featureDB.read_feature_metadata()
+        df['z'] = featureDB.read_feature_z_centres().reindex(df.index).values
         if self.parameters.get('depth_task'):
             df['depth'] = self.dataSet.load_analysis_task(
                 self.parameters['depth_task']).get_cell_depths(
-                    featureDB, df).values
+                    featureDB, df, df['z']).values
 
         self.dataSet.save_dataframe_to_csv(df, 'feature_metadata',
                                            self.analysisName)

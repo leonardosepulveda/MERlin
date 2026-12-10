@@ -6,6 +6,55 @@ from merlin.plots._base import AbstractPlot, PlotMetadata
 from merlin.analysis import filterbarcodes
 
 
+def _bar_histogram(binEdges, counts) -> None:
+    """Draw counts as bars that each span their own bin."""
+    plt.bar(binEdges[:-1], counts, width=np.diff(binEdges), align='edge')
+
+
+def plot_barcode_abundance(barcodeCounts, codebook, earlierCounts=None):
+    """Count of each barcode, sorted, coding then blank, and on the right
+    a narrow beeswarm of the same counts, one column each for coding and
+    blank barcodes. earlierCounts (e.g. the earlier iterations of an
+    optimization, one row each) are drawn behind in grey, each barcode
+    at its place in the sorted order of barcodeCounts."""
+    import seaborn
+
+    counts = pandas.Series(np.asarray(barcodeCounts, dtype=float))
+    coding = counts[counts.index.isin(codebook.get_coding_indexes())]\
+        .sort_values(ascending=False)
+    blank = counts[counts.index.isin(codebook.get_blank_indexes())]\
+        .sort_values(ascending=False)
+    colors = {'Coding': 'C0', 'Blank': 'C1'}
+
+    fig, (rankAx, swarmAx) = plt.subplots(
+        1, 2, figsize=(11, 5), sharey=True,
+        gridspec_kw={'width_ratios': [4, 1]})
+    order = np.concatenate([coding.index, blank.index])
+    with np.errstate(divide='ignore'):
+        for earlier in ([] if earlierCounts is None else earlierCounts):
+            rankAx.plot(np.arange(len(order)),
+                        np.log10(np.asarray(earlier, dtype=float)[order]),
+                        '.', color='0.5', alpha=0.1, zorder=1)
+    rankAx.plot(np.arange(len(coding)), np.log10(coding), '.',
+                color=colors['Coding'], label='Coding', zorder=2)
+    rankAx.plot(np.arange(len(coding), len(coding) + len(blank)),
+                np.log10(blank), '.', color=colors['Blank'], label='Blank',
+                zorder=2)
+    rankAx.set_xlabel('Sorted barcode index')
+    rankAx.set_ylabel('Count (log10)')
+    rankAx.set_title('Barcode abundances')
+    rankAx.legend()
+
+    swarmDF = pandas.concat([
+        pandas.DataFrame({'kind': kind, 'count': np.log10(values)})
+        for kind, values in (('Coding', coding), ('Blank', blank))])
+    seaborn.swarmplot(data=swarmDF, x='kind', y='count', hue='kind',
+                      palette=colors, size=3, legend=False, ax=swarmAx)
+    swarmAx.set_xlabel('')
+    swarmAx.set_ylabel('')
+    return fig
+
+
 class MinimumDistanceDistributionPlot(AbstractPlot):
 
     def __init__(self, analysisTask):
@@ -21,12 +70,9 @@ class MinimumDistanceDistributionPlot(AbstractPlot):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
 
-        distanceX = decodeMetadata.distanceBins[:-1]
-        shift = (distanceX[0] + distanceX[1]) / 2
-        distanceX = [x + shift for x in distanceX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(distanceX, decodeMetadata.distanceCounts)
+        _bar_histogram(decodeMetadata.distanceBins,
+                       decodeMetadata.distanceCounts)
         plt.xlabel('Barcode distance')
         plt.ylabel('Count')
         plt.title('Distance distribution for all barcodes')
@@ -48,13 +94,8 @@ class AreaDistributionPlot(AbstractPlot):
     def _generate_plot(self, inputTasks, inputMetadata):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
-        areaX = decodeMetadata.areaBins[:-1]
-        shift = (areaX[0] + areaX[1]) / 2
-        areaX = [x + shift for x in areaX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(areaX, decodeMetadata.areaCounts,
-                width=2*shift)
+        _bar_histogram(decodeMetadata.areaBins, decodeMetadata.areaCounts)
         plt.xlabel('Barcode area (pixels)')
         plt.ylabel('Count')
         plt.title('Area distribution for all barcodes')
@@ -76,13 +117,9 @@ class MeanIntensityDistributionPlot(AbstractPlot):
     def _generate_plot(self, inputTasks, inputMetadata):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
-        intensityX = decodeMetadata.intensityBins[:-1]
-        shift = (intensityX[0] + intensityX[1]) / 2
-        intensityX = [x + shift for x in intensityX]
-
         fig = plt.figure(figsize=(4, 4))
-        plt.bar(intensityX, decodeMetadata.intensityCounts,
-                width=2*shift)
+        _bar_histogram(decodeMetadata.intensityBins,
+                       decodeMetadata.intensityCounts)
         plt.xlabel('Mean intensity ($log_{10}$)')
         plt.ylabel('Count')
         plt.title('Intensity distribution for all barcodes')
@@ -107,27 +144,7 @@ class DecodedBarcodeAbundancePlot(AbstractPlot):
         decodeMetadata = inputMetadata[
             'decodeplots/DecodedBarcodesMetadata']
 
-        barcodeCounts = decodeMetadata.barcodeCounts
-        countDF = pandas.DataFrame(decodeMetadata.barcodeCounts,
-                                   index=np.arange(len(barcodeCounts)),
-                                   columns=['counts'])
-
-        codingDF = countDF[countDF.index.isin(codebook.get_coding_indexes())]\
-            .sort_values(by='counts', ascending=False)
-        blankDF = countDF[countDF.index.isin(codebook.get_blank_indexes())]\
-            .sort_values(by='counts', ascending=False)
-
-        fig = plt.figure(figsize=(10, 5))
-        plt.plot(np.arange(len(codingDF)), np.log10(codingDF['counts']),
-                 'b.')
-        plt.plot(np.arange(len(codingDF), len(countDF)),
-                 np.log10(blankDF['counts']), 'r.')
-        plt.xlabel('Sorted barcode index')
-        plt.ylabel('Count (log10)')
-        plt.title('Barcode abundances')
-        plt.legend(['Coding', 'Blank'])
-
-        return fig
+        return plot_barcode_abundance(decodeMetadata.barcodeCounts, codebook)
 
 
 class AreaIntensityViolinPlot(AbstractPlot):
@@ -250,8 +267,10 @@ class DecodedBarcodesMetadata(PlotMetadata):
                                         bins=self.areaBins)[0]
         self.intensityCounts += np.histogram(
             np.log10(barcodes['mean_intensity']), bins=self.intensityBins)[0]
+        # distanceBins are in the units of min_distance itself (see
+        # _determine_bins), so the values are binned as they are.
         self.distanceCounts += np.histogram(
-            np.log10(barcodes['min_distance']), bins=self.distanceBins)[0]
+            barcodes['min_distance'], bins=self.distanceBins)[0]
 
         for i, currentArea in enumerate(self.areaBins[:-1]):
             self.intensityCountsByArea[i, :] += np.histogram(

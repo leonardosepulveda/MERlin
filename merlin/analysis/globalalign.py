@@ -786,10 +786,3 @@ class LeastSquaresGlobalAlignment(SimpleGlobalAlignment):
              'affine_singular_values': singularValues.tolist(),
              'step_size_um': stepSizeUm, 'overlap_fraction': overlapFraction},
             'correction_summary', self.analysisName)
-
-    def _generate_verification_figures(self) -> None:
-        """Generate this task's verification figures -- see
-        merlin.plots.globalalignplots for the actual plotting code.
-        """
-        from merlin.plots import globalalignplots
-        globalalignplots.generate_all(self)

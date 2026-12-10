@@ -274,53 +274,36 @@ def test_snakemake_rule_shell_passes_dataset_flags(simple_merfish_task,
         assert '--recalculate-filemap' not in shell
 
 
-class _FigureParallelTask(testtask.SimpleParallelAnalysisTask):
-    def _generate_verification_figures(self):
-        pass
-
-
-def test_snakemake_rule_adds_figures_rule_only_for_tasks_with_figures(
-        simple_merfish_data):
-    """A task with figures gets a <task>Figures rule that waits on the
-    task's done file and calls --figures-only. Nothing else depends on
-    that rule."""
-    task = _FigureParallelTask(simple_merfish_data, analysisName='figTask')
-    rules = snakewriter.SnakemakeRule(task).as_string()
-    assert 'rule figTaskFigures:' in rules
-    figuresRule = rules[rules.index('rule figTaskFigures:'):]
-    assert simple_merfish_data.analysis_done_filename(task).replace(
-        '\\', '/') in figuresRule
-    assert '--figures-only' in figuresRule
-    assert simple_merfish_data.analysis_figures_filename(task).replace(
-        '\\', '/') in figuresRule
-
-    plain = testtask.SimpleParallelAnalysisTask(
-        simple_merfish_data, analysisName='plainTask')
-    assert 'Figures' not in snakewriter.SnakemakeRule(plain).as_string()
-
-
-def test_snakemake_generator_runs_attempt_scaled_resources(
-        simple_merfish_data):
-    # the attempt-scaled lambdas must be valid Snakefile code that
-    # snakemake evaluates, not just text
-    taskDict = {'analysis_tasks': [
-        {'task': 'SimpleAnalysisTaskWithResourceEstimate',
-         'module': 'merlin.analysis.testtask',
-         'parameters': {'estimated_memory': 1000, 'estimated_time': 10}}
-    ]}
+def test_workflow_has_one_figure_rule_after_all_tasks(simple_merfish_data):
+    """SnakefileGenerator adds one MakeFigures task that waits for every
+    terminal task, and no per-task figure rules."""
     generator = snakewriter.SnakefileGenerator(
-        taskDict, simple_merfish_data, clusterConfig={})
-    workflow = generator.generate_workflow()
-    with open(workflow) as f:
-        assert 'lambda wildcards, attempt: 2000 * attempt' in f.read()
-    _run_snakefile_locally(workflow)
-    outputTask = simple_merfish_data.load_analysis_task(
-        'SimpleAnalysisTaskWithResourceEstimate')
-    assert outputTask.is_complete()
-    simple_merfish_data.delete_analysis(outputTask)
+        {'analysis_tasks': [
+            {'task': 'SimpleAnalysisTask',
+             'module': 'merlin.analysis.testtask',
+             'analysis_name': 'figureRuleFirst'},
+            {'task': 'SimpleAnalysisTask',
+             'module': 'merlin.analysis.testtask',
+             'analysis_name': 'figureRuleSecond',
+             'parameters': {'dependencies': ['figureRuleFirst']}}]},
+        simple_merfish_data)
+    analysisTasks = generator._parse_parameters()
+    generator._add_figure_task(analysisTasks)
 
+    figureTask = analysisTasks['MakeFigures']
+    assert figureTask.get_dependencies() == ['figureRuleSecond']
+    assert generator._identify_terminal_tasks(analysisTasks) == ['MakeFigures']
 
-def test_attempt_scaled_repr():
-    assert repr(snakewriter.AttemptScaled(3000)) \
-        == 'lambda wildcards, attempt: 3000 * attempt'
-    assert snakewriter.AttemptScaled(3000) == 3000
+    # The workflow asks for the last task as well as the figure task: an
+    # existing figure output must not hide a task that has not run.
+    with open(generator.generate_workflow()) as f:
+        allRule = f.read().split('\n\n')[0]
+    assert simple_merfish_data.analysis_done_filename(
+        analysisTasks['figureRuleSecond']) in allRule
+    assert simple_merfish_data.analysis_done_filename(figureTask) in allRule
+
+    # A MakeFigures task listed in the analysis parameters is kept as is.
+    generator._add_figure_task(analysisTasks)
+    assert list(analysisTasks) == [
+        'figureRuleFirst', 'figureRuleSecond', 'MakeFigures']
+    simple_merfish_data.delete_analysis(figureTask)

@@ -18,6 +18,7 @@ from snakemake_executor_plugin_slurm import (
 from snakemake_interface_logger_plugins.common import LogEvent
 
 import merlin as m
+from merlin.analysis import makefigures
 from merlin.core import dataset
 from merlin.core import executor
 from merlin.util import snakewriter
@@ -55,8 +56,10 @@ def build_parser():
                         help='flag to only check if the analysis task is ' +
                         'done')
     parser.add_argument('--figures-only', action='store_true',
-                        help='only draw the verification figures of the '
-                        'analysis task given by -t, which must be complete')
+                        help='only draw the figures of the tasks that are '
+                        'complete (all of them, or the one given by -t), '
+                        'skipping figures that are up to date. Can be '
+                        'run while the analysis is still running.')
     parser.add_argument(
         '-t', '--analysis-task',
         help='the name of the analysis task to execute. If no '
@@ -211,12 +214,13 @@ def merlin():
                 dataSet, f, clusterConfig)
 
     if not args.generate_only:
-        if args.analysis_task:
+        if args.figures_only:
+            print('Drawing figures for %s' % (args.analysis_task or 'all tasks'))
+            makefigures.load_or_create(dataSet).make_figures(
+                [args.analysis_task] if args.analysis_task else None)
+        elif args.analysis_task:
             task = dataSet.load_analysis_task(args.analysis_task)
-            if args.figures_only:
-                print('Drawing figures for %s' % args.analysis_task)
-                task.generate_figures()
-            elif args.check_done:
+            if args.check_done:
                 # checking completion creates the .done file for parallel tasks
                 # where completion has not yet been checked
                 if task.is_complete():

@@ -89,56 +89,6 @@ class AbstractPlot(ABC):
                 return False
         return True
 
-    def is_ready(self, completeTasks: List[str],
-                 completeMetadata: List[str]) -> bool:
-        """ Determine if all requirements for generating this plot are
-        satisfied.
-
-        Args:
-            completeTasks: A list of the types of tasks that are complete.
-                The list can contain the same strings as in get_required_tasks
-            completeMetadata: A list of the metadata that has been generated.
-        Returns: True if all required tasks and all required metadata
-            is complete
-        """
-        return all([t in completeTasks for t in self.get_required_tasks()])\
-            and all([m.metadata_name() in completeMetadata
-                     for m in self.get_required_metadata()])
-
-    def is_complete(self) -> bool:
-        """ Determine if this plot has been generated.
-
-        Returns: True if this plot has been generated and otherwise false.
-        """
-        return self._analysisTask.dataSet.figure_exists(
-            self._analysisTask, self.figure_name(),
-            type(self).__module__.split('.')[-1])
-
-    def plot(self, inputTasks: Dict[str, analysistask.AnalysisTask],
-             inputMetadata: Dict[str, 'PlotMetadata']) -> None:
-        """ Generate this plot and save it within the analysis task.
-
-        If the plot is not relevant for the types of analysis tasks passed,
-        then the function will return without generating any plot.
-
-        Args:
-            inputTasks: A dictionary of the input tasks to use to generate the
-                plot. Each analysis task is indexed by a string indicating
-                the task type as in get_required_tasks.
-            inputMetadata: A dictionary of the input metadata for generating
-                this plot. Each metadata object is indexed by the name of the
-                metadata.
-        """
-        if not self.is_relevant(inputTasks):
-            return
-        f = self._generate_plot(inputTasks, inputMetadata)
-        f.tight_layout(pad=1)
-        self._analysisTask.dataSet.save_figure(
-                self._analysisTask, f, self.figure_name(),
-                type(self).__module__.split('.')[-1])
-        plt.close(f)
-
-
 class PlotMetadata(ABC):
 
     def __init__(self, analysisTask: analysistask.AnalysisTask,
@@ -158,6 +108,15 @@ class PlotMetadata(ABC):
     def metadata_name(cls) -> str:
         return cls.__module__.split('.')[-1] + '/' + cls.__name__
 
+    def _cache_subdirectory(self) -> str:
+        """Where this metadata is cached inside analysisTask's folder: one
+        folder per set of source tasks, so the same metadata computed for
+        two tasks (e.g. two filter tasks) does not share a cache."""
+        return '/'.join(
+            ['cache',
+             '+'.join(t.get_analysis_name() for t in self._taskDict.values()),
+             self.metadata_name()])
+
     def _load_numpy_metadata(self, resultName: str,
                              defaultValue: np.ndarray = None) -> np.ndarray:
         """ Convenience method for reading a result created by this metadata
@@ -172,7 +131,7 @@ class PlotMetadata(ABC):
         return self._analysisTask.dataSet\
             .load_numpy_analysis_result_if_available(
                 resultName, self._analysisTask, defaultValue,
-                subdirectory=self.metadata_name())
+                subdirectory=self._cache_subdirectory())
 
     def _save_numpy_metadata(self, result: np.ndarray, resultName: str) -> None:
         """ Convenience method for saving a result created by this metadata
@@ -184,7 +143,7 @@ class PlotMetadata(ABC):
         """
         self._analysisTask.dataSet.save_numpy_analysis_result(
             result, resultName, self._analysisTask,
-            subdirectory=self.metadata_name())
+            subdirectory=self._cache_subdirectory())
 
     @abstractmethod
     def update(self) -> None:

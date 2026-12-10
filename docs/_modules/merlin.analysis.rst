@@ -52,10 +52,10 @@ merlin.analysis.optimize module
     :undoc-members:
     :show-inheritance:
 
-merlin.analysis.plotperformance module
---------------------------------------
+merlin.analysis.makefigures module
+----------------------------------
 
-.. automodule:: merlin.analysis.plotperformance
+.. automodule:: merlin.analysis.makefigures
     :members:
     :undoc-members:
     :show-inheritance:

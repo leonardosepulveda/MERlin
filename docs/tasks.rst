@@ -247,26 +247,21 @@ Parameters:
 slurmreport.SlurmReport
 -------------------------------
 
-Description: An analysis task that generates reports on previously completed analysis tasks using Slurm. This analysis task only works when Merlin is run through Slurm with every analysis task fragment run as a separate job. This task uploads the Slurm report to a central repository to track Merlin's performance.
+Description: An analysis task that generates reports on previously completed analysis tasks using Slurm. This analysis task only works when Merlin is run through Slurm with every analysis task fragment run as a separate job. Its figures are drawn by MakeFigures.
 
 Parameters:
 
 * run\_after\_task -- the task to wait for before generating the Slurm report
 
-plotperformance.PlotPerformance
+makefigures.MakeFigures
 -------------------------------
 
-Description: Create quality control plots of the analysis tasks as soon as the analysis results become avaliable.
+Description: Draw the figures of every completed analysis task, as listed in ``merlin.plots.registry``, into the figures folder (``merlin.<task>.<figure>.png``), with a list of them in ``figures.json``. Figures that are newer than their task's results are skipped. This task does not need to be listed in the analysis parameters: the snakewriter adds it to every workflow, to run after all the other tasks. It can also be run by hand at any time with ``merlin --figures-only``.
 
 Parameters:
 
-* decode\_task 
-* filter\_task
-* optimize\_task
-* segment\_task
-* sum\_task
-* partition\_task  
-* global\_align\_task  
+* run\_after\_tasks -- optional; the tasks to wait for
+* tasks -- optional; the tasks to draw figures for (default: all)
 
 paralleltaskcomplete.ParallelTaskComplete
 _________________________________________

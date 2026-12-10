@@ -449,3 +449,219 @@ def plot_volume_within_fov(exportTask, nBins: int):
         topAx.set_xlabel('Column (pixels)')
         _style.colorbar(image, topAx, 'Median cell volume (um$^3$)')
     return fig
+
+
+#: bin width of the cell z (stack z of the cell centre), in microns
+Z_BIN_UM = 1.0
+#: the histogram lines of plot_volume_histograms_by_z span these
+#: percentiles of each z bin's volumes
+LINE_PERCENTILES = (5, 95)
+
+
+def _depth_task(exportTask):
+    name = exportTask.parameters.get('depth_task')
+    return exportTask.dataSet.load_analysis_task(name) if name else None
+
+
+def _cell_z(exportTask):
+    """The z of each cell's centre in its fov's z stack (microns), or None.
+    Exports from before the z column was saved: recovered from the depth,
+    which is the z plus a term of the cell's fov and x, y
+    (CombineCleanedBoundaries.get_tissue_depth)."""
+    cells = _cells(exportTask)
+    if 'z' in cells:
+        return cells['z']
+    depthTask = _depth_task(exportTask)
+    if depthTask is None or 'depth' not in cells:
+        return None
+    return cells['depth'] - depthTask.get_tissue_depth(
+        cells['fov'].to_numpy(), cells['center_x'].to_numpy(),
+        cells['center_y'].to_numpy(), np.zeros(len(cells)))
+
+
+def _volume_by_z(exportTask):
+    """(bin centres, log10 volumes per bin) of the z bins with at least
+    MIN_CELLS_PER_DEPTH_BIN cells, or None."""
+    z = _cell_z(exportTask)
+    if z is None:
+        return None
+    volume = _cells(exportTask)['volume']
+    keep = z.notna() & (volume > 0)
+    zBin = (np.floor(z[keep] / Z_BIN_UM) + 0.5) * Z_BIN_UM
+    groups = [(c, np.log10(v.to_numpy()))
+              for c, v in volume[keep].groupby(zBin)
+              if len(v) >= MIN_CELLS_PER_DEPTH_BIN]
+    return groups or None
+
+
+def _log_volume_ticks(axis):
+    ticks = [10, 30, 100, 300, 1000, 3000, 10000]
+    axis.set_ticks(np.log10(ticks))
+    axis.set_ticklabels([str(t) for t in ticks])
+
+
+def plot_volume_by_z_violin(exportTask):
+    """Cell volume against the z of the cell centre, one violin per z
+    bin."""
+    groups = _volume_by_z(exportTask)
+    if groups is None:
+        return None
+    centres = [c for c, _ in groups]
+    fig, ax = plt.subplots(figsize=(max(8, 0.22 * len(groups) + 2), 5))
+    parts = ax.violinplot([v for _, v in groups], centres,
+                          widths=0.85 * Z_BIN_UM, showmedians=True,
+                          showextrema=False)
+    for body in parts['bodies']:
+        body.set_facecolor('tab:blue')
+        body.set_alpha(0.5)
+    parts['cmedians'].set_color('tab:blue')
+    _log_volume_ticks(ax.yaxis)
+    ax.set_xlabel('z of the cell centre in the stack (um)')
+    ax.set_ylabel('Cell volume (um$^3$, log scale)')
+    ax.set_title('Cell volume by z (%g um bins with at least %i cells; '
+                 'line: median)' % (Z_BIN_UM, MIN_CELLS_PER_DEPTH_BIN))
+    return fig
+
+
+def plot_volume_histograms_by_z(exportTask):
+    """The histogram of cell volume in each z bin as a line drawn at its
+    z, between that bin's LINE_PERCENTILES."""
+    groups = _volume_by_z(exportTask)
+    if groups is None:
+        return None
+    allValues = np.concatenate([v for _, v in groups])
+    edges = np.linspace(*np.percentile(allValues, [0.5, 99.5]), 61)
+    centresX = (edges[:-1] + edges[1:]) / 2
+    densities = [np.histogram(v, edges, density=True)[0] for _, v in groups]
+    height = 2.5 * Z_BIN_UM / max(d.max() for d in densities)
+    cmap = plt.get_cmap('viridis')
+    zs = [c for c, _ in groups]
+    fig, ax = plt.subplots(figsize=(8, 9))
+    for (z, values), density in zip(groups, densities):
+        low, high = np.percentile(values, LINE_PERCENTILES)
+        inside = (centresX >= low) & (centresX <= high)
+        ax.plot(centresX[inside], z + height * density[inside], lw=1,
+                color=cmap((z - zs[0]) / max(zs[-1] - zs[0], 1)))
+    _log_volume_ticks(ax.xaxis)
+    ax.set_xlabel('Cell volume (um$^3$, log scale)')
+    ax.set_ylabel('z of the cell centre in the stack (um)')
+    ax.set_title('Histogram of cell volume in each %g um z bin, drawn at '
+                 'its z,\nfrom its %ith to its %ith percentile'
+                 % ((Z_BIN_UM,) + LINE_PERCENTILES))
+    return fig
+
+
+def plot_depth_vs_z(exportTask):
+    """Tissue depth against stack z of every cell, and the histogram of
+    their difference."""
+    z = _cell_z(exportTask)
+    cells = _cells(exportTask)
+    if z is None or 'depth' not in cells or cells['depth'].isna().all():
+        return None
+    keep = z.notna() & cells['depth'].notna()
+    z, depth = z[keep].to_numpy(), cells['depth'][keep].to_numpy()
+    difference = depth - z
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(14, 6))
+    span = [min(z.min(), depth.min()), max(z.max(), depth.max())]
+    _, _, _, image = ax.hist2d(z, depth, bins=100, range=[span, span],
+                               cmap='viridis', norm='log')
+    ax.plot(span, span, 'w--', lw=1, label='depth = z')
+    _style.colorbar(image, ax, 'Number of cells')
+    ax.set_aspect('equal')
+    ax.set_xlabel('z of the cell centre in the stack (um)')
+    ax.set_ylabel('Tissue depth of the cell centre (um)')
+    ax.set_title('Tissue depth against stack z (%i cells)' % len(z))
+    ax.legend(loc='upper left')
+    low, median, high = np.percentile(difference, [1, 50, 99])
+    bx.hist(difference, bins=np.linspace(*np.percentile(difference,
+                                                        [0.1, 99.9]), 101),
+            color='slategray')
+    for value, style in ((low, ':'), (median, '--'), (high, ':')):
+        bx.axvline(value, color='crimson', ls=style, lw=1)
+    bx.set_xlabel('Depth - z (um)')
+    bx.set_ylabel('Number of cells')
+    bx.set_title('Depth - z: median %.2f um; 98%% of cells within %.2f '
+                 'to %.2f um' % (median, low, high))
+    return fig
+
+
+def plot_depth_minus_z_map(exportTask):
+    """Median tissue depth minus stack z over the whole sample."""
+    z = _cell_z(exportTask)
+    if z is None or 'depth' not in _cells(exportTask):
+        return None
+    return _spatial_map(exportTask,
+                        lambda c: (c['depth'] - z).to_numpy(), 'median',
+                        'Depth - z (um)', 'Median tissue depth minus stack '
+                        'z of the cells', 'RdBu_r')
+
+
+def guide_depth_vs_z(exportTask):
+    """Schematic of stack z against tissue depth: three neighbouring fovs
+    seen from the side, with the run's fitted tilt (x component). The
+    section is drawn flat and each fov's image planes tilted against it,
+    each stack centred at the same tissue height, without the small
+    residual offset of each fov."""
+    depthTask = _depth_task(exportTask)
+    if depthTask is None:
+        return None
+    tiltPerMm = depthTask.get_focal_tilt()['gx_um_per_mm']
+    slope = tiltPerMm / 1000
+    dataSet = exportTask.dataSet
+    fovUm = dataSet.get_image_dimensions()[0] \
+        * dataSet.get_microns_per_pixel()
+    planes = np.arange(0, 51, 10)
+
+    def depth(x, zPlane, centre):
+        return zPlane + slope * (x - centre)
+
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(15, 6),
+                                 gridspec_kw={'width_ratios': [2.2, 1]})
+    ax.axhspan(0, 50, color='#f3d9c4', zorder=0)
+    ax.text(5, 51, 'tissue section (drawn flat)', fontsize=10, va='bottom')
+    colours = ['tab:blue', 'tab:orange', 'tab:green']
+    for i, colour in enumerate(colours):
+        left = i * fovUm
+        centre = left + fovUm / 2
+        x = np.array([left, left + fovUm])
+        for zPlane in planes:
+            ax.plot(x, depth(x, zPlane, centre), color=colour, lw=1.2)
+        ax.text(centre, -6, 'fov %d' % (i + 1), color=colour, ha='center')
+        ax.axvline(left, color='0.6', lw=0.6, ls=':')
+    for zPlane in planes:
+        ax.text(-4, depth(0, zPlane, fovUm / 2), 'z = %d' % zPlane,
+                ha='right', va='center', fontsize=9, color=colours[0])
+    centre2 = 1.5 * fovUm
+    for x in (fovUm + 15, 2 * fovUm - 15):
+        d = depth(x, 25, centre2)
+        ax.plot(x, d, 'o', ms=11, mfc='none', mec='k', mew=1.8)
+        ax.annotate('cell at z = 25 um\ndepth = %.1f um' % d, (x, d),
+                    xytext=(0, 30), textcoords='offset points',
+                    ha='center', fontsize=10,
+                    arrowprops=dict(arrowstyle='-', color='k'))
+    seam = 2 * fovUm
+    d = depth(seam, 25, centre2)
+    ax.plot(seam, d, 's', ms=8, color='k')
+    ax.annotate('same point at the seam:\nz = 25.0 in fov 2, z = %.1f in '
+                'fov 3' % (d - slope * (seam - 2.5 * fovUm)), (seam, d),
+                xytext=(25, -55), textcoords='offset points', fontsize=10,
+                arrowprops=dict(arrowstyle='->', color='k'))
+    ax.set_xlim(-45, 3 * fovUm + 10)
+    ax.set_ylim(-9, 60)
+    ax.set_xlabel('x across three fovs (um)')
+    ax.set_ylabel('tissue depth (um)')
+    ax.set_title('Side view: the image planes (lines, stack z) are tilted '
+                 'against the section by %.1f um per mm\n(this run\'s '
+                 'fit; heights stretched, not to scale)' % tiltPerMm)
+    zLine = np.array([0, 50])
+    for offset, label in ((-fovUm / 2, 'left edge'), (0, 'centre'),
+                          (fovUm / 2, 'right edge')):
+        bx.plot(zLine, zLine + slope * offset, label='%s of the fov' % label)
+    bx.set_xlabel('stack z (um)')
+    bx.set_ylabel('tissue depth (um)')
+    bx.set_title('Depth = z + tilt x (distance from\nthe fov centre) + the '
+                 'fov\'s residual offset;\n%.1f um apart across one fov'
+                 % (slope * fovUm))
+    bx.legend()
+    bx.set_aspect('equal')
+    return fig

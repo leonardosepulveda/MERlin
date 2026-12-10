@@ -1235,13 +1235,16 @@ class CombineCleanedBoundaries(analysistask.AnalysisTask):
         return featureReads * 20 * len(dataSet.get_fovs()) / 60
 
     def get_cell_depths(self, featureDB,
-                        metadata: pandas.DataFrame = None) -> pandas.Series:
+                        metadata: pandas.DataFrame = None,
+                        z: pandas.Series = None) -> pandas.Series:
         """The tissue depth of each cell's centre (bounding-box centre, mean
         z of its planes), indexed by cell id as a string. metadata is
-        featureDB.read_feature_metadata(), read here if not given."""
+        featureDB.read_feature_metadata() and z the cells' z centres in
+        the same order, read here if not given."""
         if metadata is None:
             metadata = featureDB.read_feature_metadata()
-        z = featureDB.read_feature_z_centres().reindex(metadata.index)
+        if z is None:
+            z = featureDB.read_feature_z_centres().reindex(metadata.index)
         return pandas.Series(self.get_tissue_depth(
             metadata['fov'].values, metadata['center_x'].values,
             metadata['center_y'].values, z.values),
@@ -1330,7 +1333,10 @@ class RefineCellDatabases(FeatureSavingAnalysisTask):
 
 class ExportCellMetadata(analysistask.AnalysisTask):
     """
-    An analysis task exports cell metadata.
+    An analysis task exports cell metadata: one row per cell with its fov,
+    volume, centre and bounding box, its z (the mean z of the planes that
+    hold its boundary, in microns of the fov's z stack) and, with a
+    depth_task, its tissue depth.
     """
 
     def __init__(self, dataSet, parameters=None, analysisName=None):
@@ -1343,10 +1349,9 @@ class ExportCellMetadata(analysistask.AnalysisTask):
         return 2048
 
     def get_estimated_time(self):
-        if self.parameters.get('depth_task'):
-            return 30 + CombineCleanedBoundaries.cell_depth_minutes(
-                self.dataSet, 1)
-        return 30
+        # One pass over every fov's feature attributes for the cell z.
+        return 30 + CombineCleanedBoundaries.cell_depth_minutes(
+            self.dataSet, 1)
 
     def get_dependencies(self):
         depthTask = self.parameters.get('depth_task')
@@ -1356,10 +1361,11 @@ class ExportCellMetadata(analysistask.AnalysisTask):
     def _run_analysis(self):
         featureDB = self.segmentTask.get_feature_database()
         df = featureDB.read_feature_metadata()
+        df['z'] = featureDB.read_feature_z_centres().reindex(df.index).values
         if self.parameters.get('depth_task'):
             df['depth'] = self.dataSet.load_analysis_task(
                 self.parameters['depth_task']).get_cell_depths(
-                    featureDB, df).values
+                    featureDB, df, df['z']).values
 
         self.dataSet.save_dataframe_to_csv(df, 'feature_metadata',
                                            self.analysisName)

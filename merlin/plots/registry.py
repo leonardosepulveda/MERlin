@@ -14,6 +14,7 @@ from merlin.analysis import decode
 from merlin.analysis import filterbarcodes
 from merlin.analysis import globalalign
 from merlin.analysis import optimize
+from merlin.analysis import partition
 from merlin.analysis import registrationdiagnostics
 from merlin.analysis import segment
 from merlin.analysis import slurmreport
@@ -24,6 +25,7 @@ from merlin.plots import decodeplots
 from merlin.plots import filterplots
 from merlin.plots import globalalignplots
 from merlin.plots import optimizationplots
+from merlin.plots import partitionplots
 from merlin.plots import registrationplots
 from merlin.plots import resourceplots
 from merlin.plots import warpplots
@@ -61,12 +63,20 @@ class Figure:
     """A figure drawn from one task by a function draw(task)."""
 
     def __init__(self, name: str, group: str, caption: str, taskClass,
-                 draw: Optional[Callable] = None):
+                 draw: Optional[Callable] = None,
+                 guide: Optional[Callable] = None):
+        """
+        Args:
+            guide: draws, from the task, a schematic of how to read the
+                figure (what it looks like in each case and what that
+                means); saved as <name>_guide and shown with the figure.
+        """
         self.name = name
         self.group = group
         self.caption = caption
         self.taskClass = taskClass
         self._draw = draw
+        self.guide = guide
 
     def items(self, task, context: FigureContext) -> List[FigureItem]:
         """The figures this entry draws for task: usually one, none if it
@@ -88,6 +98,18 @@ class PerColourFigure(Figure):
         return [(self.name % c, self.caption % acquisitionplots._colour_name(c),
                  lambda c=c: self._draw(task, c))
                 for c in self._colours(task)]
+
+
+class WithCellsFigure(Figure):
+    """A figure of a task and the data set's only completed
+    ExportCellMetadata: draw(task, exportTask)."""
+
+    def items(self, task, context):
+        exports = context.complete_tasks_of_class(segment.ExportCellMetadata)
+        if len(exports) != 1:
+            return []
+        return [(self.name, self.caption,
+                 lambda: self._draw(task, exports[0]))]
 
 
 class PlotClassFigure(Figure):
@@ -240,7 +262,8 @@ FIGURES = [
            'below the red line (1 px) mean the pattern locks them. The '
            'camera template is shown if the run saved it.',
            registrationdiagnostics.RegistrationDiagnostics,
-           registrationplots.plot_registration_diagnostics),
+           registrationplots.plot_registration_diagnostics,
+           guide=registrationplots.guide_registration_diagnostics),
 
     Figure('direction_reliability', 'stitching',
            'Measured minus nominal offset between neighbouring fovs, '
@@ -346,6 +369,19 @@ FIGURES = [
                 'the accepted bins.',
         }),
 
+    Figure('depth_vs_z', 'segmentation',
+           'Tissue depth against stack z of every cell centre (left), and '
+           'their difference (right; dashed: median, dotted: 1st and 99th '
+           'percentile). The schematic above shows what the two are: the '
+           'image planes are tilted against the section, so depth = z + '
+           'the tilt times the distance from the fov centre + the fov\'s '
+           'residual offset. Drawn when the export has a depth task.',
+           segment.ExportCellMetadata, cellplots.plot_depth_vs_z,
+           guide=cellplots.guide_depth_vs_z),
+    Figure('depth_minus_z_map', 'segmentation',
+           'Median tissue depth minus stack z of the cells over the whole '
+           'sample, in bins of 1/8 of a fov.',
+           segment.ExportCellMetadata, cellplots.plot_depth_minus_z_map),
     *[Figure(name, 'segmentation', caption, segment.ExportCellMetadata,
              draw) for name, caption, draw in [
         ('cell_volume_distribution',
@@ -359,6 +395,16 @@ FIGURES = [
         ('cells_per_depth',
          'Number of cells in each 1 um bin of tissue depth.',
          cellplots.plot_cells_per_depth),
+        ('cell_volume_by_z_violin',
+         'Cell volume against the z of the cell centre in its fov\'s z '
+         'stack, one violin per 1 um bin of z (bins with at least 10 '
+         'cells; line: median), log scale.',
+         cellplots.plot_volume_by_z_violin),
+        ('cell_volume_histograms_by_z',
+         'Histogram of cell volume in each 1 um bin of z, drawn as a line '
+         'at its z, from the bin\'s 5th to its 95th percentile: how the '
+         'distribution of cell size changes through the stack.',
+         cellplots.plot_volume_histograms_by_z),
         *[('fov_example_p%i' % p,
            'DAPI of the fov at the %ith percentile of cells per fov, at '
            'the z plane with the most cells, with the cells of that plane '
@@ -385,6 +431,22 @@ FIGURES = [
            lambda task, n=n: cellplots.plot_volume_within_fov(task, n))
           for n in cellplots.IN_FOV_BINS],
     ]],
+
+    *[Figure('genes_vs_barcodes_%s' % kind, 'segmentation',
+             'Genes per cell against gene barcodes per cell (blank barcodes '
+             'left out), both log10(n + 1), as a %s; above and right, the '
+             'distribution of each, median dashed.' % description,
+             partition.PartitionBarcodes,
+             lambda task, kind=kind: partitionplots.plot_genes_vs_barcodes(
+                 task, kind))
+      for kind, description in [('scatter', 'scatter of up to 200,000 '
+                                 'cells'), ('heatmap', '2D histogram')]],
+    WithCellsFigure(
+        'volume_vs_barcodes', 'segmentation',
+        'Gene barcodes per cell (blank barcodes left out) against cell '
+        'volume (from ExportCellMetadata), as a 2D histogram; white: the '
+        'median number of barcodes in each volume bin.',
+        partition.PartitionBarcodes, partitionplots.plot_volume_vs_barcodes),
 
     Figure('memory_summary', 'resources',
            'Memory used and requested per job, for every task.',

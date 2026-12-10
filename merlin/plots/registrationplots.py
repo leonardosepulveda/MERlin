@@ -109,3 +109,88 @@ def plot_registration_diagnostics(diagnosticsTask):
                 va='top', ha='left', fontsize=12, family='monospace',
                 transform=textAx.transAxes)
     return fig
+
+
+def _guide_check1(ax, locked):
+    rng = np.random.default_rng(1)
+    same, unrelated = 0.3, (0.25 if locked else 0.008)
+    for x, centre in enumerate((same, unrelated)):
+        ax.scatter(np.full(25, x) + rng.uniform(-0.2, 0.2, 25),
+                   centre * np.exp(rng.normal(0, 0.15, 25)), s=12,
+                   color='C%d' % x)
+    ax.axhline(PATTERN_LOCK_RATIO * same, color='#c0392b', ls='--', lw=1)
+    ax.set_yscale('log')
+    ax.set_ylim(2e-3, 1)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(['same fov', 'unrelated fov'])
+    ax.set_ylabel('registration peak')
+
+
+def _guide_check2(ax, confirmed):
+    rng = np.random.default_rng(2)
+    first = rng.uniform(-0.1, 0.45, 40)
+    last = first + rng.normal(0, 0.01 if confirmed else 0.12, 40)
+    ax.scatter(first, last, s=12, color='#2a78d6')
+    ax.axline((0, 0), slope=1, color='k', lw=1, ls='--')
+    ax.set_xlabel('shift, first bead frame (um)')
+    ax.set_ylabel('shift, last bead frame (um)')
+
+
+def _guide_check3(ax, locked):
+    rng = np.random.default_rng(3)
+    for x, (centre, spread) in enumerate(
+            ((0.3, 0.5) if locked else (250, 0.6), (8, 0.5))):
+        ax.scatter(np.full(30, x) + rng.uniform(-0.2, 0.2, 30),
+                   centre * np.exp(rng.normal(0, spread, 30)), s=12,
+                   color='C%d' % x)
+    ax.axhline(NULL_BAND_LOCK_PX, color='#c0392b', ls='--', lw=1)
+    ax.set_yscale('log')
+    ax.set_ylim(0.03, 2000)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(['no overlap', 'neighbours'])
+    ax.set_ylabel('|band shift| (px)')
+
+
+def guide_registration_diagnostics(diagnosticsTask=None):
+    """Schematic, with made-up points, of what each check's panel looks
+    like when it passes and when it fails, and what the report then
+    recommends."""
+    rows = [
+        ('Check 1: does an unrelated fov register?', _guide_check1,
+         ('Passes: unrelated fovs far below the red line.\n'
+          'The beads drive registration: no camera template.'),
+         ('Fails: unrelated fovs near the same-fov peak.\nThe camera '
+          'pattern is registered: subtract the\ncamera template '
+          '(fiducial_template_task).')),
+        ('Check 2: do the first and last bead frames agree?', _guide_check2,
+         ('Passes: points on the diagonal (r > 0.95).\nThe round shifts '
+          'are real: registration confirmed.'),
+         ('Fails: points scatter off the diagonal.\nThe shifts are noise: '
+          'bead registration is not\nconfirmed (all points at 0 = locked '
+          'by the pattern).')),
+        ('Check 3: do bands of fovs that do not overlap stay apart?',
+         _guide_check3,
+         ('Passes: no-overlap bands far above the red line.\nStitch on the '
+          'beads (if real edges correlate,\nPearson >= 0.05; else stitch on '
+          'a max projection).'),
+         ('Fails: no-overlap bands below the red line (1 px).\nThe camera '
+          'rows lock the bands: subtract the\ncamera template for '
+          'stitching.')),
+    ]
+    fig, axes = plt.subplots(3, 2, figsize=(12, 14))
+    for row, (title, draw, passText, failText) in enumerate(rows):
+        for column, (works, text, colour) in enumerate(
+                ((True, passText, '#1e8449'), (False, failText, '#c0392b'))):
+            ax = axes[row, column]
+            # check 1 and 3 fail when locked, check 2 when not confirmed
+            draw(ax, works if draw is _guide_check2 else not works)
+            ax.set_title(text, fontsize=10, color=colour, loc='left')
+        axes[row, 0].annotate(title, (0, 1), xytext=(0, 52),
+                              xycoords='axes fraction',
+                              textcoords='offset points', fontsize=13,
+                              fontweight='bold')
+    fig.suptitle('How to read the registration diagnostics: what each '
+                 'panel looks like when the check passes (left) and fails '
+                 '(right); made-up points', fontsize=12)
+    fig.tight_layout(rect=(0, 0, 1, 0.97), h_pad=6)
+    return fig

@@ -1,0 +1,115 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from matplotlib import pyplot as plt
+
+from merlin.plots import cellplots
+from merlin.plots import partitionplots
+from merlin.plots import registrationplots
+
+
+class _DepthTask:
+    """depth = z + 0.01 x + 1 for every fov."""
+
+    def get_tissue_depth(self, fov, x, y, z):
+        return np.asarray(z) + 0.01 * np.asarray(x) + 1.0
+
+    def get_focal_tilt(self):
+        return pd.Series({'gx_um_per_mm': 10.0, 'gy_um_per_mm': 3.0})
+
+
+def _export_task(withZ=True):
+    rng = np.random.default_rng(0)
+    n = 4000
+    z = rng.uniform(0, 50, n)
+    x = rng.uniform(0, 400, n)
+    cells = pd.DataFrame({'fov': (x // 200).astype(int),
+                          'volume': 10 ** rng.normal(2.8, 0.3, n),
+                          'center_x': x, 'center_y': rng.uniform(0, 400, n),
+                          'depth': z + 0.01 * x + 1.0},
+                         index=['c%d' % i for i in range(n)])
+    if withZ:
+        cells['z'] = z
+    depthTask = _DepthTask()
+    task = SimpleNamespace(
+        parameters={'depth_task': 'depth'},
+        get_analysis_name=lambda: 'export%s' % withZ,
+        dataSet=SimpleNamespace(
+            load_analysis_task=lambda name: depthTask,
+            get_image_dimensions=lambda: (100, 100),
+            get_microns_per_pixel=lambda: 2.0,
+            load_dataframe_from_csv=lambda *a, **k: cells.copy()))
+    return task, z
+
+
+def test_cell_z_is_recovered_from_the_depth_when_not_saved():
+    cellplots._cellTables.clear()
+    task, z = _export_task(withZ=False)
+    assert np.allclose(cellplots._cell_z(task).to_numpy(), z)
+    cellplots._cellTables.clear()
+
+
+def test_cell_figures_by_z_and_depth():
+    cellplots._cellTables.clear()
+    task, _ = _export_task()
+    for draw in (cellplots.plot_volume_by_z_violin,
+                 cellplots.plot_volume_histograms_by_z,
+                 cellplots.plot_depth_vs_z,
+                 cellplots.plot_depth_minus_z_map,
+                 cellplots.guide_depth_vs_z):
+        assert draw(task) is not None
+        plt.close('all')
+    # Each histogram line spans its bin's 5th to 95th percentile only.
+    fig = cellplots.plot_volume_histograms_by_z(task)
+    cells = cellplots._cells(task)
+    first = fig.axes[0].lines[0].get_xdata()
+    values = np.log10(cells.loc[cells['z'] < 1, 'volume'])
+    low, high = np.percentile(values, [5, 95])
+    assert first.min() >= low and first.max() <= high
+    plt.close('all')
+    cellplots._cellTables.clear()
+
+
+def test_barcode_counts_leave_out_blanks():
+    partitionplots.cell_counts.cache_clear()
+    counts = pd.DataFrame({'GeneA': [3, 0, 1], 'GeneB': [1, 0, 0],
+                           'Blank-1': [5, 2, 0]},
+                          index=['c0', 'c1', 'c2'])
+    codebook = SimpleNamespace(
+        get_blank_indexes=lambda: [2],
+        get_name_for_barcode_index=lambda i: ['GeneA', 'GeneB',
+                                              'Blank-1'][i])
+    class PartitionTask:
+        # hashable, as cell_counts caches by task
+        parameters = {'codebook_index': 0}
+        dataSet = SimpleNamespace(get_codebook=lambda i: codebook,
+                                  get_fovs=lambda: [0])
+
+        def get_partitioned_barcodes(self, fov):
+            return counts
+
+    task = PartitionTask()
+    cells = partitionplots.cell_counts(task)
+    assert list(cells['barcodes']) == [4, 0, 1]
+    assert list(cells['genes']) == [2, 0, 1]
+    for kind in ('scatter', 'heatmap'):
+        assert partitionplots.plot_genes_vs_barcodes(task, kind) is not None
+        plt.close('all')
+    cellplots._cellTables.clear()
+    exportTask, _ = _export_task()
+    volume = pd.DataFrame({'volume': [100.0, 200.0, 300.0]},
+                          index=['c0', 'c1', 'c2'])
+    exportTask.dataSet.load_dataframe_from_csv = lambda *a, **k: volume
+    assert partitionplots.plot_volume_vs_barcodes(task, exportTask) \
+        is not None
+    plt.close('all')
+    partitionplots.cell_counts.cache_clear()
+    cellplots._cellTables.clear()
+
+
+def test_registration_guide_has_a_pass_and_a_fail_panel_per_check():
+    fig = registrationplots.guide_registration_diagnostics()
+    assert len(fig.axes) == 6
+    plt.close(fig)

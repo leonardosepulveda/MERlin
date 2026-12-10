@@ -231,25 +231,3 @@ def test_cache_is_cleared_only_when_older_than_its_task(
     os.utime(cachedFile, (doneTime - 10, doneTime - 10))
     figureTask._clear_cache(task)
     assert not os.path.exists(cachePath)
-
-
-class GuideFigureTask(testtask.SimpleAnalysisTask):
-    """A plain task with a figure that has a guide."""
-
-
-def test_guide_is_drawn_and_listed_with_its_figure(simple_merfish_data,
-                                                   monkeypatch):
-    monkeypatch.setattr(registry, 'FIGURES', [
-        registry.Figure('guided', 'decode', 'A line.', GuideFigureTask,
-                        _draw_line, guide=_draw_line)])
-    task = GuideFigureTask(simple_merfish_data, analysisName='guideTask')
-    task.save()
-    task.run()
-    _make_figures(simple_merfish_data, ['guideTask'])
-
-    assert os.path.exists(_figure_path(simple_merfish_data, 'guideTask',
-                                       'guided_guide'))
-    entry = [e for e in _manifest(simple_merfish_data)
-             if e['task'] == 'guideTask']
-    assert [e['figure'] for e in entry] == ['guided']
-    assert entry[0]['guide'] == 'merlin.guideTask.guided_guide.png'

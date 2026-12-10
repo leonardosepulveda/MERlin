@@ -396,19 +396,17 @@ major version).
     the svg is saved next to it in the figures folder.
   - The two whole-sample barcode density maps, which only
     PlotPerformance drew, are drawn again.
-  - Guides: a registry entry may carry a schematic of how to read its
-    figure (`guide`), saved as `<figure>_guide` and listed in
-    figures.json. The registration diagnostics guide shows each check
-    passing and failing and the decision that follows; depth_vs_z has a
-    side-view schematic of stack z against tissue depth.
+  - Figures that explain themselves: next to this run's data, a
+    schematic of what the plot looks like in each case. The registration
+    diagnostics are one figure per check (passing and failing schematic,
+    this run, and the recommendation from that check) plus the camera
+    template; depth_vs_z has a side-view schematic of stack z against
+    tissue depth.
   - Segmentation: cell volume by stack z (violins, and histogram lines
     per z between the 5th and 95th percentile), tissue depth against
     stack z of the cells and a map of their difference, genes against
     gene barcodes per cell (scatter and heatmap, with marginal
     distributions), and gene barcodes per cell against cell volume.
-  - The RegistrationDiagnostics figure also draws check 1 (same vs
-    unrelated fov registration peak) and, below the panels, the
-    recommended warp and stitching parameters with their reasons.
   - The drift QC of FiducialCorrelationWarp is three figures (shift
     vectors, shift distance histogram, deviation heatmap); the vector
     and histogram axes span 1.2 x the largest value.

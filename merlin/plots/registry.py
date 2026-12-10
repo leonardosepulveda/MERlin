@@ -63,20 +63,12 @@ class Figure:
     """A figure drawn from one task by a function draw(task)."""
 
     def __init__(self, name: str, group: str, caption: str, taskClass,
-                 draw: Optional[Callable] = None,
-                 guide: Optional[Callable] = None):
-        """
-        Args:
-            guide: draws, from the task, a schematic of how to read the
-                figure (what it looks like in each case and what that
-                means); saved as <name>_guide and shown with the figure.
-        """
+                 draw: Optional[Callable] = None):
         self.name = name
         self.group = group
         self.caption = caption
         self.taskClass = taskClass
         self._draw = draw
-        self.guide = guide
 
     def items(self, task, context: FigureContext) -> List[FigureItem]:
         """The figures this entry draws for task: usually one, none if it
@@ -242,28 +234,36 @@ FIGURES = [
            'as a spot.',
            warp.FiducialCorrelationWarp,
            warpplots.plot_shift_deviation_heatmap),
-    Figure('registration_diagnostics', 'registration',
-           'A check, on a subset of fovs, that the beads drive '
-           'registration and stitching rather than the camera\'s fixed '
-           'pattern. Raw: bead images as they are; template subtracted: '
-           'after subtracting the camera template (the pixel-wise median '
-           'bead image of other fovs). Run before the full analysis; '
-           'below the panels, the parameters it recommends for the warp '
-           'and the stitching, and why. Check 1: registration peak of a '
-           'fov against itself in the comparison round and against an '
-           'unrelated fov; an unrelated fov peaking above the red line '
-           '(half the same-fov peak) means the camera pattern, not the '
-           'sample, is registered. Check 2: each round\'s shift '
-           'measured from the first and from the last bead frame, which '
-           'should agree '
-           '(diagonal). Check 3: shift between the facing edge bands of '
-           'two fovs, for neighbours and for fovs that do not overlap; '
-           'non-overlapping bands should give large random shifts, shifts '
-           'below the red line (1 px) mean the pattern locks them. The '
-           'camera template is shown if the run saved it.',
+    *[Figure('registration_check%d' % check, 'registration',
+             'RegistrationDiagnostics, run on a subset of fovs before the '
+             'full analysis, %s Left: what this check looks like when it '
+             'passes and when it fails (a schematic, made-up points); '
+             'right: this run. Below: what the report recommends from it. '
+             'Raw: bead images as they are; template subtracted: after '
+             'subtracting the camera template (the pixel-wise median bead '
+             'image of other fovs).' % caption,
+             registrationdiagnostics.RegistrationDiagnostics,
+             lambda task, check=check:
+                 registrationplots.plot_registration_check(task, check))
+      for check, caption in [
+          (1, 'check 1: the registration peak of a fov against itself in '
+              'the comparison round and against an unrelated fov. An '
+              'unrelated fov peaking above the red line (half the same-fov '
+              'peak) means the camera pattern, not the sample, is '
+              'registered.'),
+          (2, 'check 2: each round\'s shift measured from the first and '
+              'from the last bead frame, which should agree (diagonal).'),
+          (3, 'check 3: shift between the facing edge bands of two fovs, '
+              'for neighbours and for fovs that do not overlap. '
+              'Non-overlapping bands should give large random shifts; '
+              'below the red line (1 px), the camera pattern locks them.'),
+      ]],
+    Figure('camera_template', 'registration',
+           'The camera template RegistrationDiagnostics built for the '
+           'reference round (pixel-wise median bead image of other fovs), '
+           'if the run saved it.',
            registrationdiagnostics.RegistrationDiagnostics,
-           registrationplots.plot_registration_diagnostics,
-           guide=registrationplots.guide_registration_diagnostics),
+           registrationplots.plot_camera_template),
 
     Figure('direction_reliability', 'stitching',
            'Measured minus nominal offset between neighbouring fovs, '
@@ -370,14 +370,13 @@ FIGURES = [
         }),
 
     Figure('depth_vs_z', 'segmentation',
-           'Tissue depth against stack z of every cell centre (left), and '
-           'their difference (right; dashed: median, dotted: 1st and 99th '
-           'percentile). The schematic above shows what the two are: the '
-           'image planes are tilted against the section, so depth = z + '
-           'the tilt times the distance from the fov centre + the fov\'s '
+           'Tissue depth against stack z of every cell centre (middle), '
+           'and their difference (right; dashed: median, dotted: 1st and '
+           '99th percentile). Left, a schematic of what the two are: the image '
+           'planes are tilted against the section, so depth = z + the '
+           'tilt times the distance from the fov centre + the fov\'s '
            'residual offset. Drawn when the export has a depth task.',
-           segment.ExportCellMetadata, cellplots.plot_depth_vs_z,
-           guide=cellplots.guide_depth_vs_z),
+           segment.ExportCellMetadata, cellplots.plot_depth_vs_z),
     Figure('depth_minus_z_map', 'segmentation',
            'Median tissue depth minus stack z of the cells over the whole '
            'sample, in bins of 1/8 of a fov.',

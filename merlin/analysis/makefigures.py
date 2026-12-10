@@ -131,32 +131,23 @@ class MakeFigures(analysistask.AnalysisTask):
                 for figureName, caption, draw in items:
                     figurePath = self.dataSet.task_figure_path(
                         task, figureName)
-                    # The figure, then its schematic of how to read it.
-                    drawings = [(figureName, figurePath, draw)]
-                    if figure.guide is not None:
-                        guideName = figureName + '_guide'
-                        guidePath = self.dataSet.task_figure_path(
-                            task, guideName)
-                        drawings.append((guideName, guidePath,
-                                         lambda: figure.guide(task)))
-                    for name, path, drawOne in drawings:
-                        if (taskNames is None or taskName in taskNames) \
-                                and not self._is_up_to_date(path, task):
-                            if taskName not in redrawnTasks:
-                                redrawnTasks.add(taskName)
-                                self._clear_cache(task)
-                            try:
-                                fig = drawOne()
-                                if fig is not None:
-                                    _style.finish_figure(fig)
-                                    self.dataSet.save_task_figure(
-                                        task, fig, name)
-                            except Exception:
-                                logger.exception('Failed to draw %s of %s'
-                                                 % (name, taskName))
-                            plt.close('all')
+                    if (taskNames is None or taskName in taskNames) \
+                            and not self._is_up_to_date(figurePath, task):
+                        if taskName not in redrawnTasks:
+                            redrawnTasks.add(taskName)
+                            self._clear_cache(task)
+                        try:
+                            fig = draw()
+                            if fig is not None:
+                                _style.finish_figure(fig)
+                                self.dataSet.save_task_figure(
+                                    task, fig, figureName)
+                        except Exception:
+                            logger.exception('Failed to draw %s of %s'
+                                             % (figureName, taskName))
+                        plt.close('all')
                     if self._is_up_to_date(figurePath, task):
-                        entry = {
+                        manifest.append({
                             'file': os.path.basename(figurePath),
                             'task': taskName,
                             'figure': figureName,
@@ -164,11 +155,7 @@ class MakeFigures(analysistask.AnalysisTask):
                             'caption': caption,
                             'drawn': datetime.datetime.fromtimestamp(
                                 os.path.getmtime(figurePath)).isoformat(
-                                    timespec='seconds')}
-                        if figure.guide is not None \
-                                and self._is_up_to_date(guidePath, task):
-                            entry['guide'] = os.path.basename(guidePath)
-                        manifest.append(entry)
+                                    timespec='seconds')})
 
         os.makedirs(self.dataSet.figuresPath, exist_ok=True)
         with open(os.path.join(self.dataSet.figuresPath, MANIFEST_NAME),

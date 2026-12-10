@@ -552,7 +552,8 @@ def plot_volume_histograms_by_z(exportTask):
 
 
 def plot_depth_vs_z(exportTask):
-    """Tissue depth against stack z of every cell, and the histogram of
+    """Schematic of what stack z and tissue depth are (left), then the
+    tissue depth against stack z of every cell, and the histogram of
     their difference."""
     z = _cell_z(exportTask)
     cells = _cells(exportTask)
@@ -561,7 +562,12 @@ def plot_depth_vs_z(exportTask):
     keep = z.notna() & cells['depth'].notna()
     z, depth = z[keep].to_numpy(), cells['depth'][keep].to_numpy()
     difference = depth - z
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(14, 6))
+    fig, (sx, ax, bx) = plt.subplots(
+        1, 3, figsize=(22, 6.5), gridspec_kw={'width_ratios': [1.6, 1, 1]})
+    if _depth_task(exportTask) is not None:
+        _side_view(sx, exportTask)
+    else:
+        sx.axis('off')
     span = [min(z.min(), depth.min()), max(z.max(), depth.max())]
     _, _, _, image = ax.hist2d(z, depth, bins=100, range=[span, span],
                                cmap='viridis', norm='log')
@@ -596,15 +602,13 @@ def plot_depth_minus_z_map(exportTask):
                         'z of the cells', 'RdBu_r')
 
 
-def guide_depth_vs_z(exportTask):
+def _side_view(ax, exportTask):
     """Schematic of stack z against tissue depth: three neighbouring fovs
     seen from the side, with the run's fitted tilt (x component). The
     section is drawn flat and each fov's image planes tilted against it,
     each stack centred at the same tissue height, without the small
     residual offset of each fov."""
     depthTask = _depth_task(exportTask)
-    if depthTask is None:
-        return None
     tiltPerMm = depthTask.get_focal_tilt()['gx_um_per_mm']
     slope = tiltPerMm / 1000
     dataSet = exportTask.dataSet
@@ -615,10 +619,9 @@ def guide_depth_vs_z(exportTask):
     def depth(x, zPlane, centre):
         return zPlane + slope * (x - centre)
 
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(15, 6),
-                                 gridspec_kw={'width_ratios': [2.2, 1]})
+    ax.set_facecolor('#f4f4f4')
     ax.axhspan(0, 50, color='#f3d9c4', zorder=0)
-    ax.text(5, 51, 'tissue section (drawn flat)', fontsize=10, va='bottom')
+    ax.text(5, 51, 'tissue section (drawn flat)', fontsize=9, va='bottom')
     colours = ['tab:blue', 'tab:orange', 'tab:green']
     for i, colour in enumerate(colours):
         left = i * fovUm
@@ -630,38 +633,27 @@ def guide_depth_vs_z(exportTask):
         ax.axvline(left, color='0.6', lw=0.6, ls=':')
     for zPlane in planes:
         ax.text(-4, depth(0, zPlane, fovUm / 2), 'z = %d' % zPlane,
-                ha='right', va='center', fontsize=9, color=colours[0])
+                ha='right', va='center', fontsize=8, color=colours[0])
     centre2 = 1.5 * fovUm
     for x in (fovUm + 15, 2 * fovUm - 15):
         d = depth(x, 25, centre2)
-        ax.plot(x, d, 'o', ms=11, mfc='none', mec='k', mew=1.8)
-        ax.annotate('cell at z = 25 um\ndepth = %.1f um' % d, (x, d),
-                    xytext=(0, 30), textcoords='offset points',
-                    ha='center', fontsize=10,
+        ax.plot(x, d, 'o', ms=10, mfc='none', mec='k', mew=1.8)
+        ax.annotate('z = 25 um\ndepth = %.1f um' % d, (x, d),
+                    xytext=(0, 28), textcoords='offset points',
+                    ha='center', fontsize=9,
                     arrowprops=dict(arrowstyle='-', color='k'))
     seam = 2 * fovUm
     d = depth(seam, 25, centre2)
-    ax.plot(seam, d, 's', ms=8, color='k')
-    ax.annotate('same point at the seam:\nz = 25.0 in fov 2, z = %.1f in '
+    ax.plot(seam, d, 's', ms=7, color='k')
+    ax.annotate('same point at the seam:\nz = 25.0 in fov 2,\nz = %.1f in '
                 'fov 3' % (d - slope * (seam - 2.5 * fovUm)), (seam, d),
-                xytext=(25, -55), textcoords='offset points', fontsize=10,
+                xytext=(20, -60), textcoords='offset points', fontsize=9,
                 arrowprops=dict(arrowstyle='->', color='k'))
     ax.set_xlim(-45, 3 * fovUm + 10)
     ax.set_ylim(-9, 60)
     ax.set_xlabel('x across three fovs (um)')
     ax.set_ylabel('tissue depth (um)')
-    ax.set_title('Side view: the image planes (lines, stack z) are tilted '
-                 'against the section by %.1f um per mm\n(this run\'s '
-                 'fit; heights stretched, not to scale)' % tiltPerMm)
-    zLine = np.array([0, 50])
-    for offset, label in ((-fovUm / 2, 'left edge'), (0, 'centre'),
-                          (fovUm / 2, 'right edge')):
-        bx.plot(zLine, zLine + slope * offset, label='%s of the fov' % label)
-    bx.set_xlabel('stack z (um)')
-    bx.set_ylabel('tissue depth (um)')
-    bx.set_title('Depth = z + tilt x (distance from\nthe fov centre) + the '
-                 'fov\'s residual offset;\n%.1f um apart across one fov'
-                 % (slope * fovUm))
-    bx.legend()
-    bx.set_aspect('equal')
-    return fig
+    ax.set_title('Schematic, side view: the image planes (lines, stack z) '
+                 'are\ntilted against the section by %.1f um per mm (this '
+                 'run\'s fit),\n%.1f um across a fov; heights stretched'
+                 % (tiltPerMm, slope * fovUm), fontsize=10, loc='left')

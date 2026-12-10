@@ -57,8 +57,7 @@ def test_cell_figures_by_z_and_depth():
     for draw in (cellplots.plot_volume_by_z_violin,
                  cellplots.plot_volume_histograms_by_z,
                  cellplots.plot_depth_vs_z,
-                 cellplots.plot_depth_minus_z_map,
-                 cellplots.guide_depth_vs_z):
+                 cellplots.plot_depth_minus_z_map):
         assert draw(task) is not None
         plt.close('all')
     # Each histogram line spans its bin's 5th to 95th percentile only.
@@ -109,7 +108,33 @@ def test_barcode_counts_leave_out_blanks():
     cellplots._cellTables.clear()
 
 
-def test_registration_guide_has_a_pass_and_a_fail_panel_per_check():
-    fig = registrationplots.guide_registration_diagnostics()
-    assert len(fig.axes) == 6
-    plt.close(fig)
+def test_registration_check_figures_put_this_run_beside_the_schematic():
+    rounds = pd.DataFrame({
+        'variant': ['raw', 'template'] * 3, 'same_peak': 0.3,
+        'unrelated_peak': 0.01, 'first_dy_px': [1.0, 1.0, 2.0, 2.0, 3, 3],
+        'first_dx_px': 0.5, 'last_dy_px': [1.1, 1.0, 2.0, 2.1, 3, 3],
+        'last_dx_px': 0.5})
+    bands = pd.DataFrame({'variant': ['raw', 'raw', 'template', 'template'],
+                          'kind': ['no_overlap', 'real'] * 2,
+                          'perpendicular_px': [200.0, 5.0, 150.0, 4.0]})
+    report = {'recommendation': {
+        'FiducialCorrelationWarp': {},
+        'FiducialCorrelationWarp_reasons': ['check 1 passed: no template',
+                                            'check 2: frames agree'],
+        'RegisterFovNeighbors': {},
+        'RegisterFovNeighbors_reasons': ['check 3 passed: beads']},
+        'warnings': []}
+    tables = {'round_measurements': rounds, 'band_measurements': bands}
+    task = SimpleNamespace(dataSet=SimpleNamespace(
+        load_dataframe_from_csv=lambda name, task: tables[name],
+        load_json_analysis_result=lambda name, task: report,
+        get_microns_per_pixel=lambda: 0.1))
+    for check in (1, 2, 3):
+        fig = registrationplots.plot_registration_check(task, check)
+        # pass and fail schematics, this run, and the recommendation
+        assert len(fig.axes) == 4
+        assert fig.axes[2].get_title(loc='left') == 'This run'
+        text = fig.axes[3].texts[0].get_text()
+        assert 'check %d' % check in text
+        assert 'check %d' % (check % 3 + 1) not in text
+        plt.close(fig)

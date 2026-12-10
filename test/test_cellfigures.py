@@ -56,10 +56,16 @@ def test_cell_figures_by_z_and_depth():
     task, _ = _export_task()
     for draw in (cellplots.plot_volume_by_z_violin,
                  cellplots.plot_volume_histograms_by_z,
-                 cellplots.plot_depth_vs_z,
-                 cellplots.plot_depth_minus_z_map):
+                 cellplots.plot_z_corrected_vs_z,
+                 cellplots.plot_z_corrected_minus_z_map,
+                 cellplots.plot_cells_per_z_corrected):
         assert draw(task) is not None
         plt.close('all')
+    # Volume against z (left) and z-corrected (right), sharing y.
+    fig = cellplots.plot_volume_vs_z(task)
+    assert [ax.get_xlabel().split()[0] for ax in fig.axes] \
+        == ['z', 'z-corrected']
+    plt.close('all')
     # Each histogram line spans its bin's 5th to 95th percentile only.
     fig = cellplots.plot_volume_histograms_by_z(task)
     cells = cellplots._cells(task)

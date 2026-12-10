@@ -1,6 +1,7 @@
 """Figures of the segmented cells, drawn from the cell table that
 merlin.analysis.segment's ExportCellMetadata saves (one row per cell:
-fov, volume, centre, and tissue depth if it has a depth_task). Each
+fov, volume, centre, z, and z-corrected if it has a depth_task: the
+z corrected for the focal tilt and fov offsets, saved as depth). Each
 function returns a matplotlib figure (or None if there is nothing to
 draw); merlin.plots.registry lists them and MakeFigures saves them.
 """
@@ -18,9 +19,9 @@ from shapely.ops import unary_union
 
 from merlin.plots import _style
 
-#: width of the tissue-depth bins, in microns
+#: width of the z and z-corrected bins, in microns
 DEPTH_BIN_UM = 1.0
-#: a depth bin with fewer cells is left out of the volume-vs-depth plot
+#: a z bin with fewer cells is left out of the volume-vs-z plot
 MIN_CELLS_PER_DEPTH_BIN = 10
 #: the whole-sample maps split each fov into this many bins per side
 BINS_PER_FOV = 8
@@ -59,39 +60,57 @@ def plot_volume_distribution(exportTask):
 
 
 def _depth_bins(cells: pandas.DataFrame):
-    """Each cell's depth bin, as the bin's centre, or None without
-    depth."""
+    """Each cell's z-corrected bin, as the bin's centre, or None without
+    z-corrected."""
     if 'depth' not in cells or cells['depth'].isna().all():
         return None
     return (np.floor(cells['depth'] / DEPTH_BIN_UM) + 0.5) * DEPTH_BIN_UM
 
 
-def plot_volume_vs_depth(exportTask):
-    """Median cell volume in each tissue-depth bin, with the 25th to
-    75th percentile."""
-    cells = _cells(exportTask)
-    depthBin = _depth_bins(cells)
-    if depthBin is None:
-        return None
-    grouped = cells['volume'].groupby(depthBin)
+def _median_band(ax, values, volume):
+    """Median cell volume in each 1 um bin of values, with the 25th to
+    75th percentile, for bins with at least MIN_CELLS_PER_DEPTH_BIN
+    cells."""
+    valueBin = (np.floor(values / DEPTH_BIN_UM) + 0.5) * DEPTH_BIN_UM
+    grouped = volume.groupby(valueBin)
     summary = grouped.quantile([0.25, 0.5, 0.75]).unstack()
     summary = summary[grouped.size() >= MIN_CELLS_PER_DEPTH_BIN]
-    fig, ax = plt.subplots(figsize=(7, 5))
     ax.fill_between(summary.index, summary[0.25], summary[0.75],
                     color='tab:blue', alpha=0.25, lw=0,
                     label='25th to 75th percentile')
     ax.plot(summary.index, summary[0.5], color='tab:blue', label='median')
-    ax.set_xlabel('Tissue depth (um)')
-    ax.set_ylabel('Cell volume (um$^3$)')
-    ax.set_ylim(bottom=0)
-    ax.set_title('Cell volume against tissue depth (%g um bins with at '
-                 'least %i cells)' % (DEPTH_BIN_UM, MIN_CELLS_PER_DEPTH_BIN))
-    ax.legend()
+
+
+def plot_volume_vs_z(exportTask):
+    """Median cell volume against the z of the cell centre (left) and
+    against its z-corrected (right, when the export has it), with the
+    25th to 75th percentile."""
+    cells = _cells(exportTask)
+    z = _cell_z(exportTask)
+    hasCorrected = 'depth' in cells and cells['depth'].notna().any()
+    if z is None and not hasCorrected:
+        return None
+    panels = ([('z of the cell centre in the stack (um)', z)]
+              if z is not None else [])
+    if hasCorrected:
+        panels.append(('z-corrected of the cell centre (um)',
+                       cells['depth']))
+    fig, axes = plt.subplots(1, len(panels), figsize=(7 * len(panels), 5),
+                             sharey=True, squeeze=False)
+    for ax, (label, values) in zip(axes[0], panels):
+        _median_band(ax, values, cells['volume'])
+        ax.set_xlabel(label)
+        ax.set_ylim(bottom=0)
+    axes[0, 0].set_ylabel('Cell volume (um$^3$)')
+    axes[0, 0].legend()
+    fig.suptitle('Cell volume against z and z-corrected (%g um bins with '
+                 'at least %i cells)' % (DEPTH_BIN_UM,
+                                         MIN_CELLS_PER_DEPTH_BIN))
     return fig
 
 
-def plot_cells_per_depth(exportTask):
-    """Number of cells in each tissue-depth bin."""
+def plot_cells_per_z_corrected(exportTask):
+    """Number of cells in each z-corrected bin."""
     cells = _cells(exportTask)
     depthBin = _depth_bins(cells)
     if depthBin is None:
@@ -100,9 +119,9 @@ def plot_cells_per_depth(exportTask):
     fig, ax = plt.subplots(figsize=(7, 5))
     ax.bar(counts.index, counts.values, width=DEPTH_BIN_UM,
            color='slategray')
-    ax.set_xlabel('Tissue depth (um)')
+    ax.set_xlabel('z-corrected (um)')
     ax.set_ylabel('Number of cells')
-    ax.set_title('Cells per %g um of tissue depth (%i cells)'
+    ax.set_title('Cells per %g um of z-corrected (%i cells)'
                  % (DEPTH_BIN_UM, counts.sum()))
     return fig
 
@@ -346,7 +365,7 @@ IN_FOV_BINS = (32, 64, 100)
 
 def _in_fov_positions(exportTask):
     """Each cell's (column, row) in its fov, in pixels, its volume and
-    depth, for the cells whose centre falls inside their fov. A cell's
+    z-corrected, for the cells whose centre falls inside their fov. A cell's
     position in the fov is its centre minus the fov's position in the
     global alignment the segmentation used."""
     cells = _cells(exportTask)
@@ -381,7 +400,7 @@ def _overlap_px(dataSet) -> float:
 def plot_volume_within_fov(exportTask, nBins: int):
     """Median cell volume by where the cell's centre falls in its fov,
     all fovs pooled, in nBins x nBins bins, with the area no neighbour
-    overlaps outlined. Beside it, the median volume against tissue depth
+    overlaps outlined. Beside it, the median volume against z-corrected
     along x (below) and along y (right), as side views of the fov."""
     positions = _in_fov_positions(exportTask)
     if positions is None:
@@ -437,11 +456,11 @@ def plot_volume_within_fov(exportTask, nBins: int):
         xAx.imshow(side['x'], extent=(0, width, depthEdges[-1],
                                       depthEdges[0]), **imageArgs)
         xAx.set_xlabel('Column (pixels)')
-        xAx.set_ylabel('Depth (um)')
+        xAx.set_ylabel('z-corrected (um)')
         yAx = fig.add_subplot(grid[0, 1], sharey=topAx)
         yAx.imshow(side['y'], extent=(depthEdges[0], depthEdges[-1],
                                       height, 0), **imageArgs)
-        yAx.set_xlabel('Depth (um)')
+        yAx.set_xlabel('z-corrected (um)')
         yAx.tick_params(labelleft=False)
         plt.setp(topAx.get_xticklabels(), visible=False)
         _style.colorbar(image, yAx, 'Median cell volume (um$^3$)')
@@ -551,10 +570,9 @@ def plot_volume_histograms_by_z(exportTask):
     return fig
 
 
-def plot_depth_vs_z(exportTask):
-    """Schematic of what stack z and tissue depth are (left), then the
-    tissue depth against stack z of every cell, and the histogram of
-    their difference."""
+def plot_z_corrected_vs_z(exportTask):
+    """Schematic of what z and z-corrected are (left), then z-corrected
+    against z of every cell, and the histogram of their difference."""
     z = _cell_z(exportTask)
     cells = _cells(exportTask)
     if z is None or 'depth' not in cells or cells['depth'].isna().all():
@@ -571,12 +589,12 @@ def plot_depth_vs_z(exportTask):
     span = [min(z.min(), depth.min()), max(z.max(), depth.max())]
     _, _, _, image = ax.hist2d(z, depth, bins=100, range=[span, span],
                                cmap='viridis', norm='log')
-    ax.plot(span, span, 'w--', lw=1, label='depth = z')
+    ax.plot(span, span, 'w--', lw=1, label='z-corrected = z')
     _style.colorbar(image, ax, 'Number of cells')
     ax.set_aspect('equal')
     ax.set_xlabel('z of the cell centre in the stack (um)')
-    ax.set_ylabel('Tissue depth of the cell centre (um)')
-    ax.set_title('Tissue depth against stack z (%i cells)' % len(z))
+    ax.set_ylabel('z-corrected of the cell centre (um)')
+    ax.set_title('z-corrected against z (%i cells)' % len(z))
     ax.legend(loc='upper left')
     low, median, high = np.percentile(difference, [1, 50, 99])
     bx.hist(difference, bins=np.linspace(*np.percentile(difference,
@@ -584,26 +602,26 @@ def plot_depth_vs_z(exportTask):
             color='slategray')
     for value, style in ((low, ':'), (median, '--'), (high, ':')):
         bx.axvline(value, color='crimson', ls=style, lw=1)
-    bx.set_xlabel('Depth - z (um)')
+    bx.set_xlabel('z-corrected - z (um)')
     bx.set_ylabel('Number of cells')
-    bx.set_title('Depth - z: median %.2f um; 98%% of cells within %.2f '
+    bx.set_title('z-corrected - z: median %.2f um; 98%% of cells within %.2f '
                  'to %.2f um' % (median, low, high))
     return fig
 
 
-def plot_depth_minus_z_map(exportTask):
-    """Median tissue depth minus stack z over the whole sample."""
+def plot_z_corrected_minus_z_map(exportTask):
+    """Median z-corrected minus z over the whole sample."""
     z = _cell_z(exportTask)
     if z is None or 'depth' not in _cells(exportTask):
         return None
     return _spatial_map(exportTask,
                         lambda c: (c['depth'] - z).to_numpy(), 'median',
-                        'Depth - z (um)', 'Median tissue depth minus stack '
+                        'z-corrected - z (um)', 'Median z-corrected minus '
                         'z of the cells', 'RdBu_r')
 
 
 def _side_view(ax, exportTask):
-    """Schematic of stack z against tissue depth: three neighbouring fovs
+    """Schematic of z against z-corrected: three neighbouring fovs
     seen from the side, with the run's fitted tilt (x component). The
     section is drawn flat and each fov's image planes tilted against it,
     each stack centred at the same tissue height, without the small
@@ -638,7 +656,7 @@ def _side_view(ax, exportTask):
     for x in (fovUm + 15, 2 * fovUm - 15):
         d = depth(x, 25, centre2)
         ax.plot(x, d, 'o', ms=10, mfc='none', mec='k', mew=1.8)
-        ax.annotate('z = 25 um\ndepth = %.1f um' % d, (x, d),
+        ax.annotate('z = 25 um\nz-corrected = %.1f um' % d, (x, d),
                     xytext=(0, 28), textcoords='offset points',
                     ha='center', fontsize=9,
                     arrowprops=dict(arrowstyle='-', color='k'))
@@ -652,7 +670,7 @@ def _side_view(ax, exportTask):
     ax.set_xlim(-45, 3 * fovUm + 10)
     ax.set_ylim(-9, 60)
     ax.set_xlabel('x across three fovs (um)')
-    ax.set_ylabel('tissue depth (um)')
+    ax.set_ylabel('z-corrected (um)')
     ax.set_title('Schematic, side view: the image planes (lines, stack z) '
                  'are\ntilted against the section by %.1f um per mm (this '
                  'run\'s fit),\n%.1f um across a fov; heights stretched'

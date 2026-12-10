@@ -400,11 +400,14 @@ major version).
     schematic of what the plot looks like in each case. The registration
     diagnostics are one figure per check (passing and failing schematic,
     this run, and the recommendation from that check) plus the camera
-    template; depth_vs_z has a side-view schematic of stack z against
-    tissue depth.
+    template; z_corrected_vs_z has a side-view schematic of z against
+    z-corrected.
   - Segmentation: cell volume by stack z (violins, and histogram lines
-    per z between the 5th and 95th percentile), tissue depth against
-    stack z of the cells and a map of their difference, genes against
+    per z between the 5th and 95th percentile), z-corrected against z
+    of the cells and a map of their difference, cell volume against z
+    and z-corrected side by side (replaces cell_volume_vs_depth;
+    cells_per_depth is now cells_per_z_corrected; z-corrected is the
+    depth column: z corrected for the focal tilt and fov offsets), genes against
     gene barcodes per cell (scatter and heatmap, with marginal
     distributions), and gene barcodes per cell against cell volume.
   - The drift QC of FiducialCorrelationWarp is three figures (shift

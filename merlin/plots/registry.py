@@ -369,31 +369,33 @@ FIGURES = [
                 'the accepted bins.',
         }),
 
-    Figure('depth_vs_z', 'segmentation',
-           'Tissue depth against stack z of every cell centre (middle), '
-           'and their difference (right; dashed: median, dotted: 1st and '
-           '99th percentile). Left, a schematic of what the two are: the image '
-           'planes are tilted against the section, so depth = z + the '
-           'tilt times the distance from the fov centre + the fov\'s '
-           'residual offset. Drawn when the export has a depth task.',
-           segment.ExportCellMetadata, cellplots.plot_depth_vs_z),
-    Figure('depth_minus_z_map', 'segmentation',
-           'Median tissue depth minus stack z of the cells over the whole '
+    Figure('z_corrected_vs_z', 'segmentation',
+           'z-corrected against z of every cell centre (middle), and '
+           'their difference (right; dashed: median, dotted: 1st and 99th '
+           'percentile). z is the cell centre\'s position in its fov\'s '
+           'z stack. Left, a schematic: the image planes are tilted '
+           'against the section, so z-corrected = z + the tilt times the '
+           'distance from the fov centre + the fov\'s residual offset, on '
+           'one scale for all fovs (the export\'s depth column, from its '
+           'depth task).',
+           segment.ExportCellMetadata, cellplots.plot_z_corrected_vs_z),
+    Figure('z_corrected_minus_z_map', 'segmentation',
+           'Median z-corrected minus z of the cells over the whole '
            'sample, in bins of 1/8 of a fov.',
-           segment.ExportCellMetadata, cellplots.plot_depth_minus_z_map),
+           segment.ExportCellMetadata, cellplots.plot_z_corrected_minus_z_map),
     *[Figure(name, 'segmentation', caption, segment.ExportCellMetadata,
              draw) for name, caption, draw in [
         ('cell_volume_distribution',
          'Histogram of cell volume (log-spaced bins), median marked.',
          cellplots.plot_volume_distribution),
-        ('cell_volume_vs_depth',
-         'Median cell volume in each 1 um bin of tissue depth (each '
-         'cell\'s centre, corrected for the fov z offsets and tilt), with '
-         'the 25th to 75th percentile.',
-         cellplots.plot_volume_vs_depth),
-        ('cells_per_depth',
-         'Number of cells in each 1 um bin of tissue depth.',
-         cellplots.plot_cells_per_depth),
+        ('cell_volume_vs_z',
+         'Median cell volume in each 1 um bin of the z of the cell centre '
+         '(left) and of its z-corrected (right: corrected for the fov z '
+         'offsets and the focal tilt), with the 25th to 75th percentile.',
+         cellplots.plot_volume_vs_z),
+        ('cells_per_z_corrected',
+         'Number of cells in each 1 um bin of z-corrected.',
+         cellplots.plot_cells_per_z_corrected),
         ('cell_volume_by_z_violin',
          'Cell volume against the z of the cell centre in its fov\'s z '
          'stack, one violin per 1 um bin of z (bins with at least 10 '
@@ -424,7 +426,7 @@ FIGURES = [
         *[('cell_volume_within_fov_%i' % n,
            'Median cell volume by where the cell centre falls in its fov, '
            'all fovs pooled, %i x %i bins; dashed: the area no neighbour '
-           'overlaps. Below and right: median volume against tissue depth '
+           'overlaps. Below and right: median volume against z-corrected '
            'along x and along y. A vignetting effect on segmentation shows '
            'as a gradient towards the edges.' % (n, n),
            lambda task, n=n: cellplots.plot_volume_within_fov(task, n))

@@ -100,3 +100,28 @@ def test_segmentation_zoom_skips_empty_fovs():
         {0: 0, 1: 5, 2: 0, 3: 90, 4: 40}) == 4
     assert SegmentationBoundaryPlot._typical_fov({0: 0, 1: 0}) is None
 
+
+
+def test_drift_figures_span_1_2_times_the_largest_value(monkeypatch):
+    import pytest
+    import numpy as np
+    import pandas as pd
+    from matplotlib import pyplot as plt
+    from merlin.plots import warpplots
+    drift = pd.DataFrame({'fov': [0, 1, 0, 1], 'round': ['1', '1', '2', '2'],
+                          'roundIndex': [0, 0, 1, 1],
+                          'x_shift': [1.0, 2.0, -3.0, 250.0],
+                          'y_shift': [0.5, -1.0, 4.0, -100.0]})
+    drift['distance'] = np.hypot(drift['x_shift'], drift['y_shift'])
+    monkeypatch.setattr(warpplots, '_load_drift_dataframe',
+                        lambda task: drift)
+
+    ax = warpplots.plot_shift_vectors(None).axes[0]
+    assert ax.get_xlim() == pytest.approx((-300, 300))
+    assert ax.get_ylim() == pytest.approx((-300, 300))
+    ax = warpplots.plot_shift_distance_histogram(None).axes[0]
+    assert ax.get_xlim() == pytest.approx((0, 1.2 * drift['distance'].max()))
+    tallest = max(p.get_height() for p in ax.patches)
+    assert ax.get_ylim() == pytest.approx((0, 1.2 * tallest))
+    assert warpplots.plot_shift_deviation_heatmap(None) is not None
+    plt.close('all')

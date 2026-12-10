@@ -396,6 +396,9 @@ major version).
     the svg is saved next to it in the figures folder.
   - The two whole-sample barcode density maps, which only
     PlotPerformance drew, are drawn again.
+  - The drift QC of FiducialCorrelationWarp is three figures (shift
+    vectors, shift distance histogram, deviation heatmap); the vector
+    and histogram axes span 1.2 x the largest value.
   - New `acquisition` group, from the new `AcquisitionQC` task: the
     stage-z the focus lock held at the start of each fov, per round (by
     fov, as violins, and as maps of each round minus the first); per

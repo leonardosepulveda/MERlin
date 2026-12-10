@@ -203,12 +203,23 @@ FIGURES = [
         acquisitionqc.AcquisitionQC, acquisitionplots.plot_intensity_by_round,
         acquisitionplots.round_colours),
 
-    Figure('drift_qc', 'registration',
+    Figure('shift_vectors', 'registration',
            'Bead shift of each hybridization round against the reference '
-           'round: shift vectors, histogram of shift distance, and shift '
-           'distance minus the median for every round and fov. Data '
-           'channels imaged in one round share its shift.',
-           warp.FiducialCorrelationWarp, warpplots.generate_drift_qc),
+           'round, one point per fov and round, coloured by round. Data '
+           'channels imaged in one round share its shift. Axes span 1.2 x '
+           'the largest shift.',
+           warp.FiducialCorrelationWarp, warpplots.plot_shift_vectors),
+    Figure('shift_distance_histogram', 'registration',
+           'Histogram of the shift distance over all fovs and rounds, '
+           'median dashed. Axes span 1.2 x the largest distance and count.',
+           warp.FiducialCorrelationWarp,
+           warpplots.plot_shift_distance_histogram),
+    Figure('shift_deviation_heatmap', 'registration',
+           'Shift distance minus its median for every fov and round: a '
+           'round that moved as a whole shows as a band, a single bad fov '
+           'as a spot.',
+           warp.FiducialCorrelationWarp,
+           warpplots.plot_shift_deviation_heatmap),
     Figure('registration_diagnostics', 'registration',
            'A check, on a subset of fovs, that the beads drive '
            'registration and stitching rather than the camera\'s fixed '

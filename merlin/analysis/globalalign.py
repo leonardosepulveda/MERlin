@@ -48,7 +48,8 @@ def _load_registration_image(dataSet, registrationParameters, fov,
     channel = registrationParameters['max_projection_data_channel']
     if channel is None:
         image = dataSet.get_fiducial_image(
-            registrationParameters['fiducial_data_channel'], fov)
+            registrationParameters['fiducial_data_channel'], fov,
+            registrationParameters.get('fiducial_frames'))
     else:
         dataOrganization = dataSet.get_data_organization()
         if isinstance(channel, str):
@@ -368,6 +369,13 @@ class RegisterFovNeighbors(analysistask.ParallelAnalysisTask):
     cross-power over z planes instead: on spinning-disk data 16% of edges
     came out ~3 um off.
 
+    `fiducial_frames` (default None) picks the fiducial frames to register
+    on, separately from the warp: None uses the data organization's
+    fiducialFrame, whose several frames give their max projection. On
+    LT081 lineage (3 bead frames, z -0.5, 0, +0.5 um) PL013 found the max
+    projection's neighbour steps closest to the data channels' (x pairs
+    RMS 221 nm, vs 437 nm for z = 0 alone).
+
     `fiducial_template_task` (a `warp.FiducialTemplate`, default None)
     subtracts the fiducial frame's camera template: the camera's row
     pattern locks facing bands at a zero perpendicular shift on weak beads.
@@ -385,6 +393,8 @@ class RegisterFovNeighbors(analysistask.ParallelAnalysisTask):
             self.parameters['fiducial_data_channel'] = 0
         if 'max_projection_data_channel' not in self.parameters:
             self.parameters['max_projection_data_channel'] = None
+        if 'fiducial_frames' not in self.parameters:
+            self.parameters['fiducial_frames'] = None
         if 'remove_hot_pixels' not in self.parameters:
             self.parameters['remove_hot_pixels'] = True
         if 'hann_window' not in self.parameters:
@@ -406,6 +416,13 @@ class RegisterFovNeighbors(analysistask.ParallelAnalysisTask):
                 self.parameters['max_projection_data_channel'] is not None:
             raise ValueError('fiducial_template_task applies to the fiducial '
                              'frame, not to max_projection_data_channel')
+        if self.parameters['fiducial_frames'] is not None and (
+                self.parameters['fiducial_template_task'] is not None or
+                self.parameters['max_projection_data_channel'] is not None):
+            # the template is built from the data organization's frames
+            raise ValueError('fiducial_frames cannot be combined with '
+                             'fiducial_template_task or '
+                             'max_projection_data_channel')
 
     def fragment_count(self):
         return len(self.dataSet.get_fovs())

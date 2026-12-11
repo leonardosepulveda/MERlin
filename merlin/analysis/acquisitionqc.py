@@ -99,13 +99,16 @@ class AcquisitionQC(analysistask.ParallelAnalysisTask):
         """The channel, colour and z of each frame of the image of this
         type and round, by frame index, as the data organization lists
         them."""
-        data = self.dataSet.get_data_organization().data
+        dataOrganization = self.dataSet.get_data_organization()
+        data = dataOrganization.data
         labels = {}
-        for _, row in data.iterrows():
+        for channel, row in data.iterrows():
             if row['fiducialImageType'] == imageType \
                     and row['fiducialImagingRound'] == imagingRound:
-                labels[int(row['fiducialFrame'])] = (
-                    'fiducial', str(row['fiducialColor']), np.nan)
+                for frame in dataOrganization.get_fiducial_frame_indexes(
+                        channel):
+                    labels[frame] = (
+                        'fiducial', str(row['fiducialColor']), np.nan)
         for _, row in data.iterrows():
             if row['imageType'] == imageType \
                     and row['imagingRound'] == imagingRound:

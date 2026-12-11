@@ -1465,10 +1465,20 @@ class MERFISHDataSet(ImageDataSet):
                 self.dataOrganization.get_image_frame_index(
                     dataChannel, zPosition))
 
-    def get_fiducial_image(self, dataChannel, fov):
-        return self.load_image(
-                self.dataOrganization.get_fiducial_filename(dataChannel, fov),
-                self.dataOrganization.get_fiducial_frame_index(dataChannel))
+    def get_fiducial_image(self, dataChannel, fov, frames=None):
+        """The fiducial image of dataChannel in fov, oriented as every
+        load_image. With several fiducial frames (the data organization's,
+        or *frames* if given), their max projection: PL013 found it
+        registers as well as the sharpest bead plane, without knowing which
+        plane that is."""
+        if frames is None:
+            frames = self.dataOrganization.get_fiducial_frame_indexes(
+                dataChannel)
+        path = self.dataOrganization.get_fiducial_filename(dataChannel, fov)
+        image = self.load_image(path, frames[0])
+        for frame in frames[1:]:
+            image = np.maximum(image, self.load_image(path, frame))
+        return image
 
     ### added for 3D MERFISH
     #  returns the absolute value of the piezo

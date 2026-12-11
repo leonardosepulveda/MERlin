@@ -212,3 +212,32 @@ def test_fiducial_template_task_feeds_warp(simple_merfish_data, monkeypatch):
     # without a template the default is unchanged
     assert warp.FiducialCorrelationWarp(
         simple_merfish_data).parameters['remove_hot_pixels'] is False
+
+
+def test_fiducial_frame_list_gives_max_projection(simple_merfish_data,
+                                                  monkeypatch):
+    # Several fiducial frames: the fiducial image, the template source and
+    # load_fiducial_frame all use their max projection of the raw frames.
+    dataOrganization = simple_merfish_data.get_data_organization()
+    listed = dataOrganization.data.copy()
+    listed['fiducialFrame'] = listed['fiducialFrame'].astype(object)
+    listed.loc[0, 'fiducialFrame'] = '[0, 1, 2]'
+    monkeypatch.setattr(dataOrganization, 'data', listed)
+
+    path = dataOrganization.get_fiducial_filename(0, 0)
+    expected = np.max([simple_merfish_data.load_image(path, f)
+                       for f in (0, 1, 2)], axis=0)
+    np.testing.assert_array_equal(
+        simple_merfish_data.get_fiducial_image(0, 0), expected)
+    np.testing.assert_array_equal(
+        simple_merfish_data.get_fiducial_image(0, 0, frames=[1]),
+        simple_merfish_data.load_image(path, 1))
+    np.testing.assert_array_equal(
+        fixedpattern.load_fiducial_frame(
+            simple_merfish_data, 0, 0, removeHotPixels=False),
+        expected.astype(np.float32))
+
+    sources = fixedpattern.fiducial_sources(dataOrganization)
+    assert fixedpattern.fiducial_source(dataOrganization, 0)[2] == (0, 1, 2)
+    assert fixedpattern.fiducial_source(dataOrganization, 1)[2] == (2,)
+    assert len(sources) == len(set(sources))

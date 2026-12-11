@@ -277,6 +277,15 @@ major version).
     `remove_z_duplicated_barcodes: true` and
     `z_duplicate_xy_distance_um: 0.27`. On a 9-fov block that leaves 1
     barcode per 2.28.
+- `fiducialFrame` in the data organization may list several bead frames,
+  in the `frame` column's format (`[0, 1, 2]`; `0;1;2` also read). The
+  fiducial image is then their max projection, for the warp and the
+  fiducial template (`DataOrganization.get_fiducial_frame_indexes`).
+  A plain int reads as before. On LT081 lineage (bead frames at z -0.5,
+  0, +0.5 um) PL013 found the max projection's warp tile residual at
+  3.6 nm median against 8.8 nm for z = 0 alone.
+- `RegisterFovNeighbors` `fiducial_frames`: the frames stitching
+  registers on, apart from the warp's. Default: the data organization's.
 
 ### Changed
 - A resumed run no longer reruns finished tasks because MERlin's code

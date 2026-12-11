@@ -27,16 +27,16 @@ import numpy as np
 
 from merlin.util import globalpositions
 
-#: (fiducialImageType, fiducialImagingRound, fiducialFrame) -- data
+#: (fiducialImageType, fiducialImagingRound, fiducial frames) -- data
 #: channels of the same imaging round share one fiducial image, and so one
-#: template.
-FiducialSource = Tuple[str, int, int]
+#: template. The frames are a tuple, one entry per listed fiducial frame.
+FiducialSource = Tuple[str, int, Tuple[int, ...]]
 
 
 def fiducial_source(dataOrganization, dataChannel: int) -> FiducialSource:
     row = dataOrganization.data.loc[dataChannel]
     return (str(row['fiducialImageType']), int(row['fiducialImagingRound']),
-            int(row['fiducialFrame']))
+            tuple(dataOrganization.get_fiducial_frame_indexes(dataChannel)))
 
 
 def fiducial_sources(dataOrganization) -> List[FiducialSource]:
@@ -63,17 +63,20 @@ def load_fiducial_frame(dataSet, dataChannel: int, fov: int,
     every `ImageDataSet.load_image`), hot pixels optionally removed, as
     float32.
 
-    *frame*: None for the data organization's own fiducial frame, 'last'
-    for the file's last frame (a second bead frame, where the acquisition
-    records one there), or a frame index.
+    *frame*: None for the data organization's own fiducial frame(s) (the
+    max projection when it lists several, see
+    `ImageDataSet.get_fiducial_image`), 'last' for the file's last frame (a
+    second bead frame, where the acquisition records one there), or a
+    frame index.
     """
-    dataOrganization = dataSet.get_data_organization()
-    path = dataOrganization.get_fiducial_filename(dataChannel, fov)
     if frame is None:
-        frame = dataOrganization.get_fiducial_frame_index(dataChannel)
-    elif frame == 'last':
-        frame = dataSet.image_stack_size(path)[2] - 1
-    image = dataSet.load_image(path, frame)
+        image = dataSet.get_fiducial_image(dataChannel, fov)
+    else:
+        path = dataSet.get_data_organization().get_fiducial_filename(
+            dataChannel, fov)
+        if frame == 'last':
+            frame = dataSet.image_stack_size(path)[2] - 1
+        image = dataSet.load_image(path, frame)
     if removeHotPixels:
         image = globalpositions.remove_hot_pixels(image)
     return image.astype(np.float32)

@@ -263,3 +263,25 @@ def test_hann_window_defaults_on_for_max_projection_only(simple_merfish_data):
     assert beads.parameters['hann_window'] is False
     assert maxProjection.parameters['hann_window'] is True
     assert explicit.parameters['hann_window'] is False
+
+
+def test_registration_image_fiducial_frames(simple_merfish_data):
+    # fiducial_frames picks the stitching frames apart from the data
+    # organization's (the warp's); None keeps the data organization's.
+    parameters = {'max_projection_data_channel': None,
+                  'fiducial_data_channel': 0, 'remove_hot_pixels': False,
+                  'fiducial_frames': [0, 1]}
+    image = globalalign._load_registration_image(
+        simple_merfish_data, parameters, 0)
+    np.testing.assert_array_equal(
+        image, simple_merfish_data.get_fiducial_image(0, 0, frames=[0, 1]))
+
+    task = globalalign.RegisterFovNeighbors(
+        simple_merfish_data, analysisName='registerDefaultFrames')
+    assert task.parameters['fiducial_frames'] is None
+    with pytest.raises(ValueError):
+        globalalign.RegisterFovNeighbors(
+            simple_merfish_data,
+            parameters={'fiducial_frames': [0, 1],
+                        'max_projection_data_channel': 'bit2'},
+            analysisName='registerBadFrames')

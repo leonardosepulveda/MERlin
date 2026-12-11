@@ -434,3 +434,22 @@ def test_dataorganization_recalculate_filemap_picks_up_new_files(
     finally:
         for newFile in newFiles:
             os.remove(newFile)
+
+
+def test_dataorganization_fiducial_frame_list(simple_merfish_data, monkeypatch):
+    # fiducialFrame may list several bead frames, in the frame column's
+    # format or with ';'; a plain int still reads as one frame.
+    data = simple_merfish_data.get_data_organization()
+    assert data.get_fiducial_frame_indexes(0) == [2]
+    listed = data.data.copy()
+    listed['fiducialFrame'] = listed['fiducialFrame'].astype(object)
+    listed.loc[0, 'fiducialFrame'] = '[0, 1, 2]'
+    listed.loc[1, 'fiducialFrame'] = '0;2'
+    listed.loc[2, 'fiducialFrame'] = '1'
+    monkeypatch.setattr(data, 'data', listed)
+    assert data.get_fiducial_frame_indexes(0) == [0, 1, 2]
+    assert data.get_fiducial_frame_indexes(1) == [0, 2]
+    assert data.get_fiducial_frame_indexes(2) == [1]
+    assert data.get_fiducial_frame_index(2) == 1
+    with pytest.raises(ValueError):
+        data.get_fiducial_frame_index(0)

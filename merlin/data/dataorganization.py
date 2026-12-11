@@ -21,6 +21,17 @@ def _parse_int_list(inputString: str):
     return _parse_list(inputString, dtype=int)
 
 
+def _parse_fiducial_frames(value) -> List[int]:
+    """fiducialFrame as a list of frame indexes: a plain int, or a list in
+    the frame column's format, with ';' also accepted as separator."""
+    if isinstance(value, str):
+        frames = _parse_int_list(value.replace(';', ','))
+        if len(frames) == 0:
+            raise ValueError('Empty fiducialFrame %r' % value)
+        return [int(f) for f in frames]
+    return [int(value)]
+
+
 class InputDataError(Exception):
     pass
 
@@ -235,8 +246,27 @@ class DataOrganization(object):
             dataChannel: index of the data channel
         Returns:
             The index of the fiducial frame in the corresponding image file
+        Raises:
+            ValueError: if the channel lists several fiducial frames (use
+                get_fiducial_frame_indexes)
         """
-        return self.data.iloc[dataChannel]['fiducialFrame']
+        frames = self.get_fiducial_frame_indexes(dataChannel)
+        if len(frames) > 1:
+            raise ValueError(
+                'Data channel %s lists several fiducial frames %s; use '
+                'get_fiducial_frame_indexes.' % (dataChannel, frames))
+        return frames[0]
+
+    def get_fiducial_frame_indexes(self, dataChannel: int) -> List[int]:
+        """The fiducial frames of the specified data channel, in the order
+        listed. fiducialFrame is a plain int, or a list in the format of
+        the frame column (e.g. "[0, 1, 2]"; "0;1;2" is also read), for
+        acquisitions that take several bead frames at different z. Several
+        frames are registered on their max projection (see
+        ImageDataSet.get_fiducial_image).
+        """
+        return _parse_fiducial_frames(
+            self.data.iloc[dataChannel]['fiducialFrame'])
 
     ### new for 3D registration
 
@@ -663,8 +693,8 @@ class DataOrganization(object):
                 frames = channelInfo['frame']
 
                 # this assumes fiducials are stored in the same image file
-                requiredFrames = max(np.max(frames),
-                                     channelInfo['fiducialFrame'])
+                requiredFrames = max(np.max(frames), max(
+                    _parse_fiducial_frames(channelInfo['fiducialFrame'])))
                 if requiredFrames >= imageSize[2]:
                     if not self._allowRaggedZStacks:
                         raise InputDataError(

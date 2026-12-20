@@ -286,6 +286,15 @@ major version).
   3.6 nm median against 8.8 nm for z = 0 alone.
 - `RegisterFovNeighbors` `fiducial_frames`: the frames stitching
   registers on, apart from the warp's. Default: the data organization's.
+- `CheckRawData` (`merlin.analysis.checkrawdata`): checks each fov's
+  raw files before any task reads them, one fragment per fov. For zarr
+  v2 it checks that every chunk is on disk, and for blosc that none is
+  shorter than its header declares. A missing chunk is otherwise read
+  as an all-zero frame, with no error. A fov with an incomplete file
+  fails, naming the files and chunk keys. Results go in a per-fov table
+  and a summary. Ported from MERci's `check_zarr_chunk_integrity`.
+- New optional task parameter `raw_data_check_task`: any task that sets
+  it waits for that `CheckRawData` task (`get_all_dependencies`).
 
 ### Changed
 - A resumed run no longer reruns finished tasks because MERlin's code

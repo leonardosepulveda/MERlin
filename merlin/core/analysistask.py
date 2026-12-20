@@ -212,6 +212,16 @@ class AnalysisTask(ABC):
         """
         pass
 
+    def get_all_dependencies(self) -> List[str]:
+        """get_dependencies(), plus the task named by the optional
+        'raw_data_check_task' parameter (a CheckRawData task), so any task
+        that reads raw images can wait until the raw data is checked."""
+        dependencies = list(self.get_dependencies())
+        checkTask = self.parameters.get('raw_data_check_task')
+        if checkTask and checkTask not in dependencies:
+            dependencies.append(checkTask)
+        return dependencies
+
     def get_parameters(self):
         """Get the parameters for this analysis task.
 

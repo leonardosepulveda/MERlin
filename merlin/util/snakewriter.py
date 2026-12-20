@@ -158,7 +158,7 @@ class SnakemakeRule(object):
 
     def _generate_current_task_inputs(self):
         inputTasks = [self._analysisTask.dataSet.load_analysis_task(x)
-                      for x in self._analysisTask.get_dependencies()]
+                      for x in self._analysisTask.get_all_dependencies()]
         if len(inputTasks) > 0:
             
             # Using the ancient keyword causes incorrect scheduling order by snakemake
@@ -362,7 +362,7 @@ class SnakefileGenerator(object):
             taskGraph.add_node(x)
 
         for x, a in analysisTasks.items():
-            for d in a.get_dependencies():
+            for d in a.get_all_dependencies():
                 taskGraph.add_edge(d, x)
 
         return [k for k, v in taskGraph.out_degree if v == 0]
